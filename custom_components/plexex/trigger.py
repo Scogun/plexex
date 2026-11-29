@@ -8,6 +8,7 @@ import voluptuous as vol
 from homeassistant.const import ATTR_ENTITY_ID, CONF_OFFSET, CONF_OPTIONS, CONF_TARGET
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry
 from homeassistant.helpers.target import (
     TargetSelection,
     async_extract_referenced_entity_ids,
@@ -20,7 +21,7 @@ from homeassistant.helpers.trigger import (
 )
 from homeassistant.helpers.typing import ConfigType
 
-from .const import MARKER_ENDED, MARKER_KINDS, MARKER_STARTED
+from .const import DOMAIN, MARKER_ENDED, MARKER_KINDS, MARKER_STARTED
 from .playback import MarkerListener, async_listen_marker
 
 _MAX_OFFSET = timedelta(minutes=5)
@@ -51,6 +52,25 @@ class MarkerTrigger(Trigger):
 
     _kind: str
     _phase: str
+
+    def _is_player_selected(self, player_id: str, selected_ids: set[str]) -> bool:
+        """Return whether a target includes the player or its playback event entity."""
+        if player_id in selected_ids:
+            return True
+
+        registry = entity_registry.async_get(self._hass)
+        player = registry.async_get(player_id)
+        if player is None:
+            return False
+
+        return any(
+            (event := registry.async_get(entity_id)) is not None
+            and event.domain == "event"
+            and event.platform == DOMAIN
+            and event.unique_id
+            == f"{event.config_entry_id}_{player.unique_id}_playback_event"
+            for entity_id in selected_ids
+        )
 
     @classmethod
     async def async_validate_config(
@@ -88,7 +108,9 @@ class MarkerTrigger(Trigger):
                 selected = async_extract_referenced_entity_ids(
                     self._hass, self._selection, expand_group=False
                 )
-                if player_id not in selected.referenced | selected.indirectly_referenced:
+                if not self._is_player_selected(
+                    player_id, selected.referenced | selected.indirectly_referenced
+                ):
                     return
             run_action(
                 {

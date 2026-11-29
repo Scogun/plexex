@@ -52,7 +52,7 @@ Add one PlexEx config entry for each Plex server you want to use.
 
 ### `plexex.search`
 
-Searches the Plex library for items of one type by full or partial title.
+Searches the Plex library for media of one type by full or partial title.
 
 ```yaml
 action: plexex.search
@@ -71,7 +71,7 @@ response_variable: result
 The action returns structured response data and can be used with `response_variable`:
 
 ```yaml
-items:
+media:
   - type: episode
     ratingKey: 23456
     title: Pilot
@@ -97,7 +97,7 @@ items:
 
 ### `plexex.search_movies`
 
-> **Deprecated:** `plexex.search_movies` will be removed in PlexEx 0.10.0. Use [`plexex.search`](#plexexsearch) with `type: movie` instead; it returns the same movies under `items` instead of `movies`.
+> **Deprecated:** `plexex.search_movies` will be removed in PlexEx 0.10.0. Use [`plexex.search`](#plexexsearch) with `type: movie` instead; it returns the same movies under `media` instead of `movies`.
 
 Searches the Plex movie library by full or partial title.
 
@@ -173,7 +173,7 @@ sequence:
     response_variable: result
 
   - repeat:
-      for_each: "{{ result.items }}"
+      for_each: "{{ result.media }}"
       sequence:
         - action: plexex.mark_unwatched
           data:

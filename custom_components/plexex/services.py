@@ -70,7 +70,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 call.return_response,
             )
         )
-        return {"movies": result["items"]}
+        return {"movies": result["media"]}
 
     async def handle_mark_unwatched(call: ServiceCall) -> None:
         rating_key = call.data["rating_key"]

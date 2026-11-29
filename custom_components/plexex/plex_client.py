@@ -56,9 +56,9 @@ def get_capabilities(connection: PlexConnection) -> PlexCapabilities:
     )
 
 def search(connection: PlexConnection, media_type: str, title: str) -> dict[str, Any]:
-    """Search the Plex library for items of one type by their title."""
+    """Search the Plex library for media of one type by title."""
     plex = _connect(connection)
-    items = []
+    media = []
     for item in plex.library.search(title=title, libtype=media_type):
         last_viewed_at = item.lastViewedAt
         found = {
@@ -78,8 +78,8 @@ def search(connection: PlexConnection, media_type: str, title: str) -> dict[str,
             found["showTitle"] = item.grandparentTitle
             found["seasonNumber"] = item.parentIndex
             found["episodeNumber"] = item.index
-        items.append(found)
-    return {"items": items}
+        media.append(found)
+    return {"media": media}
 
 def mark_unwatched(connection: PlexConnection, rating_key: int) -> None:
     """Mark a Plex library item as unwatched."""

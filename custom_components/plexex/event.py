@@ -149,7 +149,7 @@ class PlexPlaybackEvent(EventEntity):
             return
 
         self._trigger_event(
-            event.event_type.removeprefix(EVENT_PREFIX),
+            str(event.event_type).removeprefix(EVENT_PREFIX),
             {key: value for key, value in event.data.items() if key != "server"},
         )
         self.async_write_ha_state()

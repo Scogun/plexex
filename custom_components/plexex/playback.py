@@ -10,14 +10,21 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers import entity_registry
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .common import resolve_plex_connection
-from .const import DOMAIN, EVENT_PREFIX, MARKER_ENDED, MARKER_STARTED, PLEX_DOMAIN
+from .common import get_plex_entry, resolve_plex_connection
+from .const import DOMAIN, EVENT_PREFIX, MARKER_ENDED, MARKER_STARTED
 from .models import Marker, MediaMarkers
 from .plex_client import get_markers
 
@@ -117,9 +124,7 @@ class PlexPlaybackMonitor:
 
     def start(self) -> None:
         """Listen for state updates pushed by Plex media players."""
-        plex_entry = self.hass.config_entries.async_entry_for_domain_unique_id(
-            PLEX_DOMAIN, self._entry.unique_id
-        )
+        plex_entry = get_plex_entry(self.hass, self._entry)
         if plex_entry is None:
             _LOGGER.warning(
                 "Cannot monitor Plex media players: linked Plex entry is missing"
@@ -139,13 +144,15 @@ class PlexPlaybackMonitor:
                 POSITION_CHECK_INTERVAL,
             )
         )
-        self.hass.async_create_task(self._async_seed_active_players())
+        self.hass.async_create_task(
+            self._async_seed_active_players(plex_entry.entry_id)
+        )
 
-    async def _async_seed_active_players(self) -> None:
+    async def _async_seed_active_players(self, plex_entry_id: str) -> None:
         """Establish a baseline for Plex players already active at startup."""
         registry = entity_registry.async_get(self.hass)
         for entity in entity_registry.async_entries_for_config_entry(
-            registry, self._plex_entry_id
+            registry, plex_entry_id
         ):
             if entity.domain == "media_player":
                 await self._async_update_player(
@@ -154,7 +161,9 @@ class PlexPlaybackMonitor:
                     seed=True,
                 )
 
-    async def _async_state_changed(self, event: Event) -> None:
+    async def _async_state_changed(
+        self, event: Event[EventStateChangedData]
+    ) -> None:
         """Handle playback updates pushed by the official Plex integration."""
         entity_id = event.data["entity_id"]
         if not entity_id.startswith("media_player."):
@@ -282,9 +291,11 @@ class PlexPlaybackMonitor:
             if playback.rating_key not in self._markers:
                 continue
             checked = playback.checked_position
-            position = playback.position_at(now)
+            position = playback.checked_position = playback.position_at(now)
             media = self._markers[playback.rating_key]
-            for marker in media.markers if media is not None else ():
+            if media is None:
+                continue
+            for marker in media.markers:
                 event = (entity_id, playback, media, marker, position)
                 for phase in (MARKER_STARTED, MARKER_ENDED):
                     if _crossed(marker, phase, 0, checked, position):
@@ -298,7 +309,6 @@ class PlexPlaybackMonitor:
                         marker, listener.phase, listener.offset, checked, position
                     ):
                         listener.notify(self._event_data(*event))
-            playback.checked_position = position
 
     def _event_data(
         self,

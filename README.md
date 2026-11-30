@@ -306,7 +306,6 @@ Every event type is also fired on the Home Assistant event bus with the `plexex_
 | `user` | Plex username |
 | `player_name` | Player name |
 | `player_id` | Entity ID of the Plex media player |
-| `player` | Deprecated: same value as `player_name`; will be removed in 0.9.0 |
 
 To filter a bus event by player, match on `player_id`:
 

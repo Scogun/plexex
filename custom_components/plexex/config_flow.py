@@ -1,5 +1,5 @@
 """Config flow for PlexEx."""
-import voluptuous as vol
+import probatio
 from homeassistant import config_entries
 from homeassistant.helpers import selector
 from homeassistant.helpers.selector import SelectOptionDict
@@ -52,8 +52,8 @@ class PlexExConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 data={},
             )
 
-        schema = vol.Schema({
-            vol.Required(CONF_PLEX_ENTRY_ID): selector.SelectSelector(
+        schema = probatio.Schema({
+            probatio.Required(CONF_PLEX_ENTRY_ID): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=options,
                     mode=selector.SelectSelectorMode.DROPDOWN,

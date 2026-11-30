@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-import voluptuous as vol
+import probatio
 from homeassistant.const import ATTR_ENTITY_ID, CONF_OFFSET, CONF_OPTIONS, CONF_TARGET
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
@@ -31,18 +31,18 @@ def _validate_offset(value: Any) -> timedelta:
     """Validate that the marker offset is within five minutes."""
     offset = cv.time_period(value)
     if abs(offset) > _MAX_OFFSET:
-        raise vol.Invalid("Offset must be between -5 minutes and 5 minutes")
+        raise probatio.Invalid("Offset must be between -5 minutes and 5 minutes")
     return offset
 
 
-_TRIGGER_SCHEMA = vol.Schema(
+_TRIGGER_SCHEMA = probatio.Schema(
     {
-        vol.Required(CONF_OPTIONS, default={}): {
+        probatio.Required(CONF_OPTIONS, default={}): {
             # Negative is before the marker boundary, positive after it.
-            vol.Required(CONF_OFFSET, default=timedelta(0)): _validate_offset,
+            probatio.Required(CONF_OFFSET, default=timedelta(0)): _validate_offset,
         },
         # Without a target the trigger follows every Plex player.
-        vol.Optional(CONF_TARGET): cv.TARGET_FIELDS,
+        probatio.Optional(CONF_TARGET): cv.TARGET_FIELDS,
     }
 )
 

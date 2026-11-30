@@ -352,6 +352,7 @@ Two limits follow from how markers are tracked:
 ## Technical notes
 
 - PlexAPI network calls run in Home Assistant's executor, not in the event loop.
+- Markers are cached per item until the cache is full. An item Plex had no markers for is read again the next time it is played, so markers Plex detects later are picked up without a restart. If Plex cannot be read, PlexEx tries again after a minute.
 - `plexex.search` covers movies, shows, seasons, and episodes. Marker events cover movies and TV episodes.
 - PlexEx creates one diagnostic binary sensor for each configured Plex server.
 - PlexAPI is supplied by the official Plex integration dependency; PlexEx does not install a second version.

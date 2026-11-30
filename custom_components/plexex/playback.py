@@ -23,6 +23,8 @@ from .plex_client import get_markers
 
 _LOGGER = logging.getLogger(__name__)
 MARKER_CACHE_SIZE = 256
+# How long to wait before reading markers again after Plex could not be read.
+MARKERS_RETRY_INTERVAL = timedelta(minutes=1)
 POSITION_CHECK_INTERVAL = timedelta(seconds=1)
 # Checked position of a playback that just began: before any marker, so a
 # marker at the very beginning of the media is still entered.
@@ -110,6 +112,8 @@ class PlexPlaybackMonitor:
         self._plex_entry_id: str | None = None
         self._playbacks: dict[str, Playback] = {}
         self._markers: OrderedDict[int, MediaMarkers | None] = OrderedDict()
+        self._loading: set[int] = set()
+        self._retry_at: dict[int, datetime] = {}
 
     def start(self) -> None:
         """Listen for state updates pushed by Plex media players."""
@@ -203,6 +207,11 @@ class PlexPlaybackMonitor:
             playback.checked_position = playback.position_at(dt_util.utcnow())
         self._playbacks[entity_id] = playback
 
+        if previous is None or previous.rating_key != rating_key:
+            # Played again: Plex may have analyzed an item it had no markers for.
+            media = self._markers.get(rating_key)
+            if media is not None and not media.markers:
+                del self._markers[rating_key]
         await self._async_load_markers(rating_key)
         self._async_check_positions(dt_util.utcnow())
 
@@ -211,7 +220,11 @@ class PlexPlaybackMonitor:
         if rating_key in self._markers:
             self._markers.move_to_end(rating_key)
             return
+        now = dt_util.utcnow()
+        if rating_key in self._loading or now < self._retry_at.get(rating_key, now):
+            return
 
+        self._loading.add(rating_key)
         try:
             connection = resolve_plex_connection(self.hass, self._entry.entry_id)
             markers = await self.hass.async_add_executor_job(
@@ -225,7 +238,16 @@ class PlexPlaybackMonitor:
                 rating_key,
                 type(err).__name__,
             )
+            # Forget the retry times that have passed, so they do not pile up.
+            self._retry_at = {
+                key: retry_at
+                for key, retry_at in self._retry_at.items()
+                if retry_at > now
+            }
+            self._retry_at[rating_key] = dt_util.utcnow() + MARKERS_RETRY_INTERVAL
             return
+        finally:
+            self._loading.discard(rating_key)
 
         self._markers[rating_key] = markers
         if len(self._markers) > MARKER_CACHE_SIZE:

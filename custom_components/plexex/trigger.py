@@ -114,7 +114,7 @@ class MarkerTrigger(Trigger):
                     return
             run_action(
                 {
-                    **{key: value for key, value in data.items() if key != "player"},
+                    **data,
                     ATTR_ENTITY_ID: player_id,
                     "event": event,
                     "offset": self._offset,

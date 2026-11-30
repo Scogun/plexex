@@ -14,6 +14,26 @@
       "already_configured": "This Plex server is already configured in PlexEx."
     }
   },
+  "entity": {
+    "event": {
+      "playback_event": {
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "intro_started": "Intro started",
+              "intro_ended": "Intro ended",
+              "credits_started": "Credits started",
+              "credits_ended": "Credits ended",
+              "commercial_started": "Commercial started",
+              "commercial_ended": "Commercial ended",
+              "final_credits_started": "Final credits started",
+              "final_credits_ended": "Final credits ended"
+            }
+          }
+        }
+      }
+    }
+  },
   "triggers": {
     "intro_started": {
       "name": "Plex intro started",

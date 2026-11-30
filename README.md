@@ -254,6 +254,8 @@ Markers are created by Plex itself when it analyzes the library (intro and credi
 | `commercial_started` | enters a commercial break of a recording |
 | `commercial_ended` | plays past the end of a commercial break |
 
+The automation editor and the entity's history show these as readable names, for example **Intro started**; YAML uses the event types above.
+
 A credits marker is reported either as `credits_*` or as `final_credits_*`, never both. To react to any credits, list both event types in the trigger. Final credits usually run to the end of the item, so `final_credits_ended` is rare: stopping playback is not reported as an end.
 
 ### React to one player

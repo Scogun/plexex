@@ -1,7 +1,10 @@
 .trigger_common: &trigger_common
   target:
-    device:
-      integration: plex
+    entity:
+      - integration: plex
+        domain: media_player
+      - integration: plexex
+        domain: event
   fields:
     offset:
       required: true

@@ -1,7 +1,7 @@
 """PlexEx service actions."""
 import logging
 from typing import Any
-import voluptuous as vol
+import probatio
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
@@ -15,23 +15,23 @@ from .plex_client import mark_unwatched, search
 
 _LOGGER = logging.getLogger(__name__)
 
-SEARCH_SCHEMA = vol.Schema({
-    vol.Required("type"): vol.In(SEARCH_TYPES),
-    vol.Required("title"): vol.All(cv.string, vol.Length(min=1)),
-    vol.Optional(CONF_SERVER): cv.string,
+SEARCH_SCHEMA = probatio.Schema({
+    probatio.Required("type"): probatio.In(SEARCH_TYPES),
+    probatio.Required("title"): probatio.All(cv.string, probatio.Length(min=1)),
+    probatio.Optional(CONF_SERVER): cv.string,
 })
-SEARCH_MOVIES_SCHEMA = vol.Schema({
-    vol.Required("title"): vol.All(cv.string, vol.Length(min=1)),
-    vol.Optional(CONF_SERVER): cv.string,
+SEARCH_MOVIES_SCHEMA = probatio.Schema({
+    probatio.Required("title"): probatio.All(cv.string, probatio.Length(min=1)),
+    probatio.Optional(CONF_SERVER): cv.string,
 })
-MARK_UNWATCHED_SCHEMA = vol.Schema({
-    vol.Required("rating_key"): cv.positive_int,
-    vol.Optional(CONF_SERVER): cv.string,
+MARK_UNWATCHED_SCHEMA = probatio.Schema({
+    probatio.Required("rating_key"): cv.positive_int,
+    probatio.Optional(CONF_SERVER): cv.string,
 })
-SKIP_MARKER_SCHEMA = vol.Schema({
-    vol.Required("entity_id"): cv.entity_id,
-    vol.Optional("markers", default=[]): vol.All(
-        cv.ensure_list, [vol.In(MARKER_KINDS)]
+SKIP_MARKER_SCHEMA = probatio.Schema({
+    probatio.Required("entity_id"): cv.entity_id,
+    probatio.Optional("markers", default=[]): probatio.All(
+        cv.ensure_list, [probatio.In(MARKER_KINDS)]
     ),
 })
 

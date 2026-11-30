@@ -117,6 +117,7 @@ class PlexPlaybackEvent(EventEntity):
 
     _attr_has_entity_name = True
     _attr_name = "Playback event"
+    _attr_translation_key = "playback_event"
     _attr_icon = "mdi:movie-play"
     _attr_event_types = list(PLAYBACK_EVENT_TYPES)
 
@@ -148,7 +149,7 @@ class PlexPlaybackEvent(EventEntity):
             return
 
         self._trigger_event(
-            event.event_type.removeprefix(EVENT_PREFIX),
+            str(event.event_type).removeprefix(EVENT_PREFIX),
             {key: value for key, value in event.data.items() if key != "server"},
         )
         self.async_write_ha_state()

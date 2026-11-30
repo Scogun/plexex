@@ -31,7 +31,7 @@ def get_capabilities(connection: PlexConnection) -> PlexCapabilities:
 
     username = None
     subscription_plan = None
-    features = []
+    features: list[str] | str = []
 
     if connection.token is not None:
         try:

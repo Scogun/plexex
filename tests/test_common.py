@@ -1,11 +1,12 @@
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.plexex.common import get_plex_entry, resolve_plex_connection
+from custom_components.plexex.const import DOMAIN
 from custom_components.plexex.models import PlexConnection
 
 async def test_plexex_config(hass, plex_entry):
     plexex_entry = MockConfigEntry(
-        domain="plexex",
+        domain=DOMAIN,
         unique_id=plex_entry.unique_id,
     )
     plexex_entry.add_to_hass(hass)

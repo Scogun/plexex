@@ -1,0 +1,159 @@
+"""Tests for the server-wide and the per-player playback event entities."""
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.plexex.const import DOMAIN, EVENT_PREFIX
+
+from tests.common import add_plex_player, async_setup_plexex
+
+
+def _event_entity_id(hass, plexex_entry, player=None):
+    """Return the entity ID of the server-wide or of a player's event entity."""
+    unique_id = (
+        f"{plexex_entry.entry_id}_playback_event"
+        if player is None
+        else f"{plexex_entry.entry_id}_{player.unique_id}_playback_event"
+    )
+    return er.async_get(hass).async_get_entity_id("event", DOMAIN, unique_id)
+
+
+async def _fire(hass, plexex_entry, event_type, player_id):
+    """Fire a marker event the way the playback monitor does."""
+    hass.bus.async_fire(
+        f"{EVENT_PREFIX}{event_type}",
+        {"server": plexex_entry.entry_id, "title": "Pilot", "player_id": player_id},
+    )
+    await hass.async_block_till_done()
+
+
+async def test_server_entity_reports_events_of_every_player(
+    hass, plex_entry, fake_plex
+):
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+    entity_id = _event_entity_id(hass, plexex_entry)
+    assert hass.states.get(entity_id).state == "unknown"
+
+    await _fire(hass, plexex_entry, "intro_started", "media_player.anything")
+
+    state = hass.states.get(entity_id)
+    assert state.attributes["event_type"] == "intro_started"
+    assert state.attributes["title"] == "Pilot"
+    assert state.attributes["player_id"] == "media_player.anything"
+    # The server is the entity itself, so it is not repeated in the event.
+    assert "server" not in state.attributes
+
+
+async def test_events_of_another_server_are_ignored(hass, plex_entry, fake_plex):
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+
+    hass.bus.async_fire(
+        f"{EVENT_PREFIX}intro_started",
+        {"server": "another-plexex-entry", "player_id": "media_player.anything"},
+    )
+    await hass.async_block_till_done()
+
+    assert hass.states.get(_event_entity_id(hass, plexex_entry)).state == "unknown"
+
+
+async def test_player_entity_joins_the_device_of_its_player(
+    hass, plex_entry, fake_plex
+):
+    player = add_plex_player(hass, plex_entry, "living_room")
+    other_player = add_plex_player(hass, plex_entry, "bedroom")
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+
+    entity_id = _event_entity_id(hass, plexex_entry, player)
+    other_entity_id = _event_entity_id(hass, plexex_entry, other_player)
+    assert er.async_get(hass).async_get(entity_id).device_id == player.device_id
+
+    await _fire(hass, plexex_entry, "credits_started", player.entity_id)
+
+    assert hass.states.get(entity_id).attributes["event_type"] == "credits_started"
+    # Each player entity only reports its own player.
+    assert hass.states.get(other_entity_id).state == "unknown"
+
+
+async def test_player_entity_ignores_event_without_a_known_player(
+    hass, plex_entry, fake_plex
+):
+    player = add_plex_player(hass, plex_entry)
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+    entity_id = _event_entity_id(hass, plexex_entry, player)
+
+    await _fire(hass, plexex_entry, "intro_started", None)
+    await _fire(hass, plexex_entry, "intro_started", "media_player.not_registered")
+
+    assert hass.states.get(entity_id).state == "unknown"
+
+
+async def test_transient_players_are_named_on_the_server_device(
+    hass, plex_entry, fake_plex
+):
+    """Plex Web players share one service device, which cannot tell them apart."""
+    chrome = add_plex_player(hass, plex_entry, "chrome", service_device=True)
+    firefox = add_plex_player(hass, plex_entry, "firefox", service_device=True)
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+
+    server_device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, plexex_entry.entry_id), plexex_entry.entry_id
+    )
+    registry = er.async_get(hass)
+    for player, name in ((chrome, "Chrome"), (firefox, "Firefox")):
+        entity = registry.async_get(_event_entity_id(hass, plexex_entry, player))
+        assert entity.device_id == server_device.id
+        assert entity.original_name == f"{name} playback event"
+
+
+async def test_player_entity_is_created_and_removed_with_its_player(
+    hass, plex_entry, fake_plex
+):
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+
+    player = add_plex_player(hass, plex_entry)
+    await hass.async_block_till_done()
+
+    entity_id = _event_entity_id(hass, plexex_entry, player)
+    assert entity_id is not None
+    assert hass.states.get(entity_id) is not None
+
+    er.async_get(hass).async_remove(player.entity_id)
+    await hass.async_block_till_done()
+
+    assert _event_entity_id(hass, plexex_entry, player) is None
+    assert hass.states.get(entity_id) is None
+    # The server-wide entity stays.
+    assert _event_entity_id(hass, plexex_entry) is not None
+
+
+async def test_player_entity_follows_a_renamed_player(hass, plex_entry, fake_plex):
+    player = add_plex_player(hass, plex_entry, "living_room")
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+    entity_id = _event_entity_id(hass, plexex_entry, player)
+
+    er.async_get(hass).async_update_entity(
+        player.entity_id, new_entity_id="media_player.cinema"
+    )
+    await hass.async_block_till_done()
+    await _fire(hass, plexex_entry, "intro_ended", "media_player.cinema")
+
+    assert _event_entity_id(hass, plexex_entry, player) == entity_id
+    assert hass.states.get(entity_id).attributes["event_type"] == "intro_ended"
+
+
+async def test_player_entities_are_not_added_twice(hass, plex_entry, fake_plex):
+    player = add_plex_player(hass, plex_entry, "living_room")
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+
+    add_plex_player(hass, plex_entry, "bedroom")
+    await hass.async_block_till_done()
+
+    events = [
+        entity
+        for entity in er.async_entries_for_config_entry(
+            er.async_get(hass), plexex_entry.entry_id
+        )
+        if entity.domain == "event"
+    ]
+    # One for the server and one for each of the two players.
+    assert len(events) == 3
+    assert _event_entity_id(hass, plexex_entry, player) is not None

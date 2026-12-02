@@ -1,0 +1,476 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from homeassistant.core import State
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.plexex.const import (
+    DOMAIN,
+    EVENT_PREFIX,
+    MARKER_ENDED,
+    MARKER_STARTED,
+    MARKER_TYPE_CREDITS,
+)
+from custom_components.plexex.models import Marker, MediaMarkers
+from custom_components.plexex.playback import (
+    MarkerListener,
+    Playback,
+    PlexPlaybackMonitor,
+    _crossed,
+    async_listen_marker,
+)
+from custom_components.plexex import playback as playback_module
+
+
+@pytest.fixture
+def marker():
+    return Marker(MARKER_TYPE_CREDITS, False, 10_000, 40_000)
+
+
+@pytest.fixture
+def monitor(hass):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="plex-server")
+    return PlexPlaybackMonitor(hass, entry)
+
+
+def _player_state(state, rating_key=123, position=12.5, **attributes):
+    return State(
+        "media_player.living_room",
+        state,
+        {
+            "media_content_id": rating_key,
+            "media_position": position,
+            "media_position_updated_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+            **attributes,
+        },
+    )
+
+
+def _media_markers(rating_key, markers=()):
+    return MediaMarkers(
+        rating_key=rating_key,
+        media_type="movie",
+        title=f"Movie {rating_key}",
+        show_title=None,
+        season=None,
+        episode=None,
+        markers=tuple(markers),
+    )
+
+
+@pytest.mark.parametrize(
+    ("phase", "offset", "checked", "position", "expected"),
+    [
+        (MARKER_STARTED, 0, 9.9, 10.1, True),
+        (MARKER_STARTED, 0, 10.0, 10.1, False),
+        (MARKER_STARTED, 0, 9.9, 40.0, False),
+        (MARKER_STARTED, -2, 7.9, 8.0, True),
+        (MARKER_ENDED, 0, 39.9, 40.0, True),
+        (MARKER_ENDED, 0, 40.0, 40.1, False),
+        (MARKER_ENDED, 2, 41.9, 42.0, True),
+        # A seek over the whole marker or backwards into it is not a crossing.
+        (MARKER_ENDED, 0, 9.0, 41.0, False),
+        (MARKER_STARTED, 0, 11.0, 9.0, False),
+    ],
+)
+def test_crossed(marker, phase, offset, checked, position, expected):
+    assert _crossed(marker, phase, offset, checked, position) is expected
+
+
+def test_crossed_start_offset_cannot_move_before_media_start(marker):
+    assert _crossed(marker, MARKER_STARTED, -20, -1, 0)
+    assert not _crossed(marker, MARKER_STARTED, -20, 0, 0.1)
+
+
+def test_playback_position_at_estimates_playing_position():
+    updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    playback = Playback(
+        rating_key=123,
+        playing=True,
+        position=20,
+        updated_at=updated_at,
+        user="alice",
+        player_name="Living Room",
+    )
+
+    assert playback.position_at(updated_at + timedelta(seconds=3)) == 23
+
+
+def test_playback_position_at_does_not_advance_paused_or_future_timestamp():
+    updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    paused_playback = Playback(
+        rating_key=123,
+        playing=False,
+        position=20,
+        updated_at=updated_at,
+        user=None,
+        player_name=None,
+    )
+    future_playback = Playback(
+        rating_key=123,
+        playing=True,
+        position=20,
+        updated_at=updated_at + timedelta(seconds=5),
+        user=None,
+        player_name=None,
+    )
+
+    assert paused_playback.position_at(updated_at + timedelta(seconds=3)) == 20
+    assert future_playback.position_at(updated_at) == 20
+
+
+async def test_position_check_fires_event_once_with_playback_data(hass, marker):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="plex-server")
+    monitor = PlexPlaybackMonitor(hass, entry)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    media = MediaMarkers(
+        rating_key=123,
+        media_type="movie",
+        title="Example Movie",
+        show_title=None,
+        season=None,
+        episode=None,
+        markers=(marker,),
+    )
+    monitor._markers[media.rating_key] = media
+    monitor._playbacks["media_player.living_room"] = Playback(
+        rating_key=media.rating_key,
+        playing=True,
+        position=10.1,
+        updated_at=now,
+        user="alice",
+        player_name="Living Room",
+        checked_position=9.9,
+    )
+    events = []
+    hass.bus.async_listen(
+        f"{EVENT_PREFIX}{marker.kind}_{MARKER_STARTED}",
+        lambda event: events.append(event.data),
+    )
+
+    monitor._async_check_positions(now)
+    monitor._async_check_positions(now)
+    await hass.async_block_till_done()
+
+    assert events == [
+        {
+            "server": entry.entry_id,
+            "rating_key": 123,
+            "media_type": "movie",
+            "title": "Example Movie",
+            "show_title": None,
+            "season": None,
+            "episode": None,
+            "marker_type": MARKER_TYPE_CREDITS,
+            "final": False,
+            "view_offset": 10_100,
+            "marker_start": 10_000,
+            "marker_end": 40_000,
+            "user": "alice",
+            "player_name": "Living Room",
+            "player_id": "media_player.living_room",
+        }
+    ]
+
+
+async def test_position_check_notifies_offset_listener(hass, marker):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="plex-server")
+    monitor = PlexPlaybackMonitor(hass, entry)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    media = MediaMarkers(
+        rating_key=123,
+        media_type="movie",
+        title="Example Movie",
+        show_title=None,
+        season=None,
+        episode=None,
+        markers=(marker,),
+    )
+    monitor._markers[media.rating_key] = media
+    monitor._playbacks["media_player.living_room"] = Playback(
+        rating_key=media.rating_key,
+        playing=True,
+        position=8.1,
+        updated_at=now,
+        user=None,
+        player_name=None,
+        checked_position=7.9,
+    )
+    notified = []
+    remove_listener = async_listen_marker(
+        hass,
+        MarkerListener(
+            kind=marker.kind,
+            phase=MARKER_STARTED,
+            offset=-2,
+            notify=notified.append,
+        ),
+    )
+    try:
+        monitor._async_check_positions(now)
+    finally:
+        remove_listener()
+
+    assert len(notified) == 1
+    assert notified[0]["view_offset"] == 8_100
+
+
+async def test_update_player_records_playback_and_metadata(monitor, monkeypatch):
+    load_markers = AsyncMock()
+    check_positions = Mock()
+    monkeypatch.setattr(monitor, "_async_load_markers", load_markers)
+    monkeypatch.setattr(monitor, "_async_check_positions", check_positions)
+    state = _player_state(
+        "playing",
+        rating_key=456,
+        position=17,
+        username="alice",
+        friendly_name="Living Room",
+    )
+
+    await monitor._async_update_player("media_player.living_room", state)
+
+    playback = monitor._playbacks["media_player.living_room"]
+    assert playback.rating_key == 456
+    assert playback.playing is True
+    assert playback.position == 17
+    assert playback.updated_at == state.attributes["media_position_updated_at"]
+    assert playback.user == "alice"
+    assert playback.player_name == "Living Room"
+    load_markers.assert_awaited_once_with(456)
+    check_positions.assert_called_once()
+
+
+@pytest.mark.parametrize("state", [None, State("media_player.living_room", "idle")])
+async def test_update_player_removes_stopped_playback(monitor, state):
+    monitor._playbacks["media_player.living_room"] = Playback(
+        rating_key=123,
+        playing=True,
+        position=10,
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        user=None,
+        player_name=None,
+    )
+
+    await monitor._async_update_player("media_player.living_room", state)
+
+    assert "media_player.living_room" not in monitor._playbacks
+
+
+async def test_update_player_ignores_state_without_required_position(monitor):
+    previous = Playback(
+        rating_key=123,
+        playing=True,
+        position=10,
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        user=None,
+        player_name=None,
+    )
+    monitor._playbacks["media_player.living_room"] = previous
+    state = State(
+        "media_player.living_room",
+        "playing",
+        {"media_content_id": 123},
+    )
+
+    await monitor._async_update_player("media_player.living_room", state)
+
+    assert monitor._playbacks["media_player.living_room"] is previous
+
+
+@pytest.mark.parametrize(
+    ("was_playing", "new_state", "expected_baseline"),
+    [
+        (True, "paused", 8),
+        (False, "playing", 8),
+        (False, "paused", 15),
+    ],
+)
+async def test_update_player_preserves_or_moves_baseline_while_paused(
+    monitor, monkeypatch, was_playing, new_state, expected_baseline
+):
+    monitor._playbacks["media_player.living_room"] = Playback(
+        rating_key=123,
+        playing=was_playing,
+        position=8,
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        user=None,
+        player_name=None,
+        checked_position=8,
+    )
+    monkeypatch.setattr(monitor, "_async_load_markers", AsyncMock())
+    monkeypatch.setattr(monitor, "_async_check_positions", Mock())
+
+    await monitor._async_update_player(
+        "media_player.living_room",
+        _player_state(new_state, position=15),
+    )
+
+    assert monitor._playbacks["media_player.living_room"].checked_position == (
+        expected_baseline
+    )
+
+
+async def test_seeded_playback_starts_at_current_estimated_position(
+    monitor, monkeypatch
+):
+    updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = updated_at + timedelta(seconds=5)
+    monkeypatch.setattr(playback_module.dt_util, "utcnow", lambda: now)
+    monkeypatch.setattr(monitor, "_async_load_markers", AsyncMock())
+    monkeypatch.setattr(monitor, "_async_check_positions", Mock())
+
+    await monitor._async_update_player(
+        "media_player.living_room",
+        State(
+            "media_player.living_room",
+            "playing",
+            {
+                "media_content_id": 123,
+                "media_position": 10,
+                "media_position_updated_at": updated_at,
+            },
+        ),
+        seed=True,
+    )
+
+    assert monitor._playbacks["media_player.living_room"].checked_position == 15
+
+
+async def test_new_playback_clears_cached_empty_markers(monitor, monkeypatch):
+    monitor._playbacks["media_player.living_room"] = Playback(
+        rating_key=111,
+        playing=True,
+        position=10,
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        user=None,
+        player_name=None,
+    )
+    monitor._markers[222] = _media_markers(222)
+    monkeypatch.setattr(monitor, "_async_load_markers", AsyncMock())
+    monkeypatch.setattr(monitor, "_async_check_positions", Mock())
+
+    await monitor._async_update_player(
+        "media_player.living_room", _player_state("playing", rating_key=222)
+    )
+
+    assert 222 not in monitor._markers
+
+
+async def test_load_markers_fetches_once_and_refreshes_lru_position(
+    hass, monitor, monkeypatch, marker
+):
+    connection = object()
+    media = _media_markers(123, (marker,))
+    resolve = Mock(return_value=connection)
+    executor = AsyncMock(return_value=media)
+    monkeypatch.setattr(playback_module, "resolve_plex_connection", resolve)
+    monkeypatch.setattr(hass, "async_add_executor_job", executor)
+    monitor._markers[456] = _media_markers(456)
+
+    await monitor._async_load_markers(123)
+    await monitor._async_load_markers(123)
+
+    resolve.assert_called_once_with(hass, monitor._entry.entry_id)
+    executor.assert_awaited_once_with(playback_module.get_markers, connection, 123)
+    assert monitor._markers[123] is media
+    assert list(monitor._markers) == [456, 123]
+
+
+async def test_load_markers_retries_after_temporary_failure(
+    hass, monitor, monkeypatch
+):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    times = [now]
+    monkeypatch.setattr(playback_module.dt_util, "utcnow", lambda: times[0])
+    monkeypatch.setattr(
+        playback_module, "resolve_plex_connection", Mock(return_value=object())
+    )
+    media = _media_markers(123)
+    executor = AsyncMock(side_effect=[RuntimeError("offline"), media])
+    monkeypatch.setattr(hass, "async_add_executor_job", executor)
+
+    await monitor._async_load_markers(123)
+    assert 123 not in monitor._markers
+    assert monitor._retry_at[123] == now + timedelta(minutes=1)
+
+    await monitor._async_load_markers(123)
+    executor.assert_awaited_once()
+
+    times[0] += timedelta(minutes=1, seconds=1)
+    await monitor._async_load_markers(123)
+
+    assert executor.await_count == 2
+    assert monitor._markers[123] is media
+    assert monitor._loading == set()
+
+
+async def test_state_changed_only_updates_players_owned_by_linked_plex(
+    hass, monitor, monkeypatch
+):
+    monitor._plex_entry_id = "official-plex-entry"
+    update_player = AsyncMock()
+    monkeypatch.setattr(monitor, "_async_update_player", update_player)
+    registry_entries = {
+        "media_player.other_server": SimpleNamespace(
+            config_entry_id="another-plex-entry"
+        ),
+        "media_player.living_room": SimpleNamespace(
+            config_entry_id="official-plex-entry"
+        ),
+        "light.living_room": SimpleNamespace(config_entry_id="official-plex-entry"),
+    }
+    registry = SimpleNamespace(
+        async_get=lambda entity_id: registry_entries.get(entity_id)
+    )
+    monkeypatch.setattr(
+        playback_module.entity_registry, "async_get", lambda _: registry
+    )
+
+    for entity_id in (
+        "light.living_room",
+        "media_player.missing",
+        "media_player.other_server",
+    ):
+        await monitor._async_state_changed(
+            SimpleNamespace(data={"entity_id": entity_id, "new_state": object()})
+        )
+    await monitor._async_state_changed(
+        SimpleNamespace(
+            data={"entity_id": "media_player.living_room", "new_state": "state"}
+        )
+    )
+
+    update_player.assert_awaited_once_with("media_player.living_room", "state")
+
+
+async def test_seed_active_players_only_seeds_media_players(
+    hass, monitor, monkeypatch
+):
+    entities = [
+        SimpleNamespace(domain="media_player", entity_id="media_player.living_room"),
+        SimpleNamespace(domain="sensor", entity_id="sensor.server"),
+    ]
+    registry = object()
+    monkeypatch.setattr(
+        playback_module.entity_registry, "async_get", lambda _: registry
+    )
+    monkeypatch.setattr(
+        playback_module.entity_registry,
+        "async_entries_for_config_entry",
+        lambda got_registry, entry_id: entities,
+    )
+    state = State("media_player.living_room", "playing", {})
+    hass.states.async_set("media_player.living_room", "playing")
+    update_player = AsyncMock()
+    monkeypatch.setattr(monitor, "_async_update_player", update_player)
+
+    await monitor._async_seed_active_players("official-plex-entry")
+
+    update_player.assert_awaited_once()
+    args, kwargs = update_player.await_args
+    assert args[0] == "media_player.living_room"
+    assert args[1].state == state.state
+    assert kwargs == {"seed": True}

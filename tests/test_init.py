@@ -1,0 +1,96 @@
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+)
+
+from custom_components.plexex.const import DOMAIN
+from custom_components.plexex.coordinator import PlexCapabilitiesCoordinator
+from custom_components.plexex.playback import PlexPlaybackMonitor
+
+from tests.common import (
+    add_plex_player,
+    async_play_for,
+    async_set_playback,
+    async_setup_plexex,
+    media_markers,
+)
+
+async def test_init_hass(hass: HomeAssistant):
+    assert hass.states.async_all() == []
+
+
+async def test_setup_and_unload_entry(hass, plex_entry, fake_plex):
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+
+    assert plexex_entry.state is ConfigEntryState.LOADED
+    assert isinstance(plexex_entry.runtime_data, PlexPlaybackMonitor)
+    assert isinstance(
+        hass.data[DOMAIN][plexex_entry.entry_id], PlexCapabilitiesCoordinator
+    )
+    assert hass.services.has_service(DOMAIN, "search")
+    assert hass.services.has_service(DOMAIN, "skip_marker")
+
+    assert await hass.config_entries.async_unload(plexex_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert plexex_entry.state is ConfigEntryState.NOT_LOADED
+    assert plexex_entry.entry_id not in hass.data[DOMAIN]
+
+
+async def test_setup_is_retried_while_the_plex_entry_is_missing(hass, fake_plex):
+    """The server may be added back to the official Plex integration later."""
+    plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id="removed-plex-server")
+    plexex_entry.add_to_hass(hass)
+
+    assert not await hass.config_entries.async_setup(plexex_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert plexex_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_playback_is_monitored_until_the_entry_is_unloaded(
+    hass, freezer, plex_entry, fake_plex
+):
+    fake_plex.markers[123] = media_markers(123)
+    player = add_plex_player(hass, plex_entry)
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+    started = async_capture_events(hass, "plexex_intro_started")
+
+    # The intro runs from 0:10 to 0:40.
+    await async_set_playback(hass, player.entity_id, 8)
+    await async_play_for(hass, freezer, 3)
+
+    assert len(started) == 1
+    assert started[0].data["server"] == plexex_entry.entry_id
+    assert started[0].data["player_id"] == player.entity_id
+    assert started[0].data["view_offset"] == 11000
+
+    assert await hass.config_entries.async_unload(plexex_entry.entry_id)
+    await async_set_playback(hass, player.entity_id, 8, rating_key=456)
+    fake_plex.markers[456] = media_markers(456)
+    await async_play_for(hass, freezer, 3)
+
+    assert len(started) == 1
+
+
+async def test_playback_running_at_startup_is_not_reported(
+    hass, freezer, plex_entry, fake_plex
+):
+    """PlexEx starts from where a player already is, even inside a marker."""
+    fake_plex.markers[123] = media_markers(123)
+    player = add_plex_player(hass, plex_entry)
+    await async_set_playback(hass, player.entity_id, 20)
+    started = async_capture_events(hass, "plexex_intro_started")
+    ended = async_capture_events(hass, "plexex_intro_ended")
+
+    await async_setup_plexex(hass, plex_entry)
+    await async_play_for(hass, freezer, 5)
+    assert not started
+    assert not ended
+
+    # Leaving the intro it started inside is still an end.
+    await async_play_for(hass, freezer, 20)
+    assert not started
+    assert len(ended) == 1

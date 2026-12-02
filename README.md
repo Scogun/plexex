@@ -3,8 +3,8 @@
 PlexEx extends an existing Plex Media Server connection with automation actions and a Plex Pass status sensor:
 
 - `plexex.search` — search the library for movies, shows, seasons, or episodes by title or title fragment.
-- `plexex.search_movies` — deprecated; use `plexex.search` with `type: movie`.
-- `plexex.mark_unwatched` — mark a movie as unwatched using its Plex `ratingKey`.
+- `plexex.mark` — mark a library item as watched or unwatched using its Plex `ratingKey`.
+- `plexex.mark_unwatched` — deprecated; use `plexex.mark` with `status: unwatched`.
 - `plexex.skip_marker` — seek a Plex player past the intro, credits, or commercial break it is playing.
 - A diagnostic binary sensor that reports whether the Plex account has an active Plex Pass subscription.
 - A **Playback event** event entity that reports when playback of a movie or an episode enters or leaves a Plex marker: intro, credits, final credits, or commercial. There is one entity for the whole server and one for each Plex player. Each event type is also fired as a Home Assistant event, for example `plexex_final_credits_started`.
@@ -95,54 +95,23 @@ media:
 | `seasonNumber` | Integer | Season number; seasons and episodes only |
 | `episodeNumber` | Integer | Episode number; episodes only |
 
-### `plexex.search_movies`
+### `plexex.mark`
 
-> **Deprecated:** `plexex.search_movies` will be removed in PlexEx 0.10.0. Use [`plexex.search`](#plexexsearch) with `type: movie` instead; it returns the same movies under `media` instead of `movies`.
-
-Searches the Plex movie library by full or partial title.
-
-The action returns structured response data and can be used with `response_variable`.
+Marks a Plex library item as watched or unwatched.
 
 ```yaml
-sequence:
-  - action: plexex.search_movies
-    data:
-      title: Harry Potter
-    response_variable: result
-
-  - repeat:
-      for_each: "{{ result.movies }}"
-      sequence:
-        - action: persistent_notification.create
-          data:
-            title: Plex search
-            message: "{{ repeat.item.title }} ({{ repeat.item.year }})"
+action: plexex.mark
+data:
+  rating_key: 12345
+  status: unwatched
 ```
 
-Response structure:
-
-```yaml
-movies:
-  - type: movie
-    ratingKey: 12345
-    title: Harry Potter and the Philosopher's Stone
-    year: 2001
-    viewCount: 1
-    lastViewedAt: "2025-12-25T20:15:00"
-```
-
-| Field | Type | Description |
-|---|---|---|
-| `type` | String | Always `movie` |
-| `ratingKey` | Integer | Plex library item identifier |
-| `title` | String | Movie title |
-| `year` | Integer | Release year |
-| `viewCount` | Integer | Number of times watched |
-| `lastViewedAt` | String or null | Last viewed timestamp |
-
-`lastViewedAt` is `null` if Plex has no last-viewed timestamp. The `movies` field is already a structured list; no JSON parsing is required.
+Use the integer `ratingKey` returned by `plexex.search`.
+The supported statuses are `watched` and `unwatched`.
 
 ### `plexex.mark_unwatched`
+
+> **Deprecated:** `plexex.mark_unwatched` will be removed in PlexEx 0.11.0. Use [`plexex.mark`](#plexexmark) with `status: unwatched` instead.
 
 Marks a Plex library item as unwatched.
 
@@ -151,8 +120,6 @@ action: plexex.mark_unwatched
 data:
   rating_key: 12345
 ```
-
-Use the integer `ratingKey` returned by `plexex.search`.
 
 ### Example: Search and mark all matching movies as unwatched
 
@@ -175,9 +142,10 @@ sequence:
   - repeat:
       for_each: "{{ result.media }}"
       sequence:
-        - action: plexex.mark_unwatched
+        - action: plexex.mark
           data:
             rating_key: "{{ repeat.item.ratingKey }}"
+            status: unwatched
 ```
 
 ### `plexex.skip_marker`
@@ -229,7 +197,7 @@ data:
 response_variable: result
 ```
 
-The same optional `server` field is available for `plexex.search` and `plexex.mark_unwatched`. Leave it empty if only one PlexEx connection is configured.
+The same optional `server` field is available for `plexex.search` and `plexex.mark`. Leave it empty if only one PlexEx connection is configured.
 
 ## Plex Pass sensor
 

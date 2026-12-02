@@ -27,16 +27,28 @@ search:
         config_entry:
           integration: plexex
 
-search_movies:
-  name: Search movies (deprecated)
-  description: Deprecated, will be removed in PlexEx 0.10.0. Use the Search action with the type set to movie instead.
+mark:
+  name: Mark
+  description: Mark a Plex library item as watched or unwatched using its rating key.
   fields:
-    title:
-      name: Title
-      description: Full or partial movie title.
+    rating_key:
+      name: Rating key
+      description: The ratingKey returned by plexex.search.
       required: true
       selector:
-        text:
+        number:
+          min: 1
+          mode: box
+          step: 1
+    status:
+      name: Status
+      description: Whether the item should be marked as watched or unwatched.
+      required: true
+      selector:
+        select:
+          options:
+            - watched
+            - unwatched
     server:
       name: Server
       description: Select a PlexEx connection. Leave empty when only one is configured.
@@ -47,11 +59,11 @@ search_movies:
 
 mark_unwatched:
   name: Mark unwatched
-  description: Mark a Plex library item as unwatched using its rating key.
+  description: Deprecated, will be removed in PlexEx 0.11.0. Use the Mark action with status set to unwatched instead.
   fields:
     rating_key:
       name: Rating key
-      description: The ratingKey returned by plexex.search_movies.
+      description: The ratingKey returned by plexex.search.
       required: true
       selector:
         number:

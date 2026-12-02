@@ -81,10 +81,11 @@ def search(connection: PlexConnection, media_type: str, title: str) -> dict[str,
         media.append(found)
     return {"media": media}
 
-def mark_unwatched(connection: PlexConnection, rating_key: int) -> None:
-    """Mark a Plex library item as unwatched."""
+def mark(connection: PlexConnection, rating_key: int, status: str) -> None:
+    """Mark a Plex library item as watched or unwatched."""
     plex = _connect(connection)
-    plex.fetchItem(rating_key).markUnwatched()
+    method = {"watched": "markWatched", "unwatched": "markUnwatched"}[status]
+    getattr(plex.fetchItem(rating_key), method)()
 
 def get_markers(connection: PlexConnection, rating_key: int) -> MediaMarkers | None:
     """Fetch the markers of a movie or an episode with cacheable metadata."""

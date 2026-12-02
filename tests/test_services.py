@@ -10,9 +10,8 @@ from custom_components.plexex import services as services_module
 from custom_components.plexex.const import (
     DOMAIN,
     SEARCH_TYPES,
-    SERVICE_MARK_UNWATCHED,
+    SERVICE_MARK,
     SERVICE_SEARCH,
-    SERVICE_SEARCH_MOVIES,
     SERVICE_SKIP_MARKER,
 )
 from custom_components.plexex.models import Marker, PlexConnection
@@ -53,7 +52,7 @@ async def test_search_service_uses_selected_server_and_returns_results(
     )
 
 
-async def test_mark_unwatched_service_forwards_rating_key_and_server(
+async def test_mark_service_forwards_rating_key_status_and_server(
     hass, monkeypatch
 ):
     connection = PlexConnection("http://plex.example:32400", "token")
@@ -67,14 +66,14 @@ async def test_mark_unwatched_service_forwards_rating_key_and_server(
 
     await hass.services.async_call(
         DOMAIN,
-        SERVICE_MARK_UNWATCHED,
-        {"rating_key": 1234, "server": "plexex-entry-id"},
+        SERVICE_MARK,
+        {"rating_key": 1234, "status": "unwatched", "server": "plexex-entry-id"},
         blocking=True,
     )
 
     resolve_connection.assert_called_once_with(hass, "plexex-entry-id")
     executor.assert_awaited_once_with(
-        services_module.mark_unwatched, connection, 1234
+        services_module.mark, connection, 1234, "unwatched"
     )
 
 
@@ -214,42 +213,29 @@ async def test_search_service_reports_plex_failure(hass, plex_calls, caplog):
     assert "secret-token" not in caplog.text
 
 
-async def test_deprecated_search_movies_service_searches_movies(
-    hass, plex_calls, caplog
-):
-    plex_calls.return_value = {"media": [{"type": "movie", "title": "Arrival"}]}
-
-    response = await hass.services.async_call(
-        DOMAIN,
-        SERVICE_SEARCH_MOVIES,
-        {"title": "Arrival"},
-        blocking=True,
-        return_response=True,
-    )
-
-    # The old action returns the same movies under its old key.
-    assert response == {"movies": [{"type": "movie", "title": "Arrival"}]}
-    assert plex_calls.await_args.args[2:] == ("movie", "Arrival")
-    assert "plexex.search_movies action is deprecated" in caplog.text
-
-
-async def test_mark_unwatched_service_rejects_missing_rating_key(hass, plex_calls):
+async def test_mark_service_rejects_missing_rating_key(hass, plex_calls):
     with pytest.raises(ServiceValidationError, match="rating_key cannot be empty"):
         await hass.services.async_call(
-            DOMAIN, SERVICE_MARK_UNWATCHED, {"rating_key": 0}, blocking=True
+            DOMAIN,
+            SERVICE_MARK,
+            {"rating_key": 0, "status": "unwatched"},
+            blocking=True,
         )
 
     plex_calls.assert_not_awaited()
 
 
-async def test_mark_unwatched_service_reports_plex_failure(hass, plex_calls):
+async def test_mark_service_reports_plex_failure(hass, plex_calls):
     plex_calls.side_effect = ConnectionError("Plex is down")
 
     with pytest.raises(
-        HomeAssistantError, match="Could not mark Plex item as unwatched"
+        HomeAssistantError, match="Could not mark Plex item as watched"
     ):
         await hass.services.async_call(
-            DOMAIN, SERVICE_MARK_UNWATCHED, {"rating_key": 1234}, blocking=True
+            DOMAIN,
+            SERVICE_MARK,
+            {"rating_key": 1234, "status": "watched"},
+            blocking=True,
         )
 
 

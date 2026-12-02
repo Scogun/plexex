@@ -249,13 +249,13 @@ def test_search_returns_empty_media_list(monkeypatch, connection):
     assert plex_client.search(connection, "movie", "No match") == {"media": []}
 
 
-def test_mark_unwatched_fetches_and_updates_item(monkeypatch, connection):
+def test_mark_watched_fetches_and_updates_item(monkeypatch, connection):
     calls = []
-    item = SimpleNamespace(markUnwatched=lambda: calls.append("marked"))
+    item = SimpleNamespace(markWatched=lambda: calls.append("marked"))
     plex = SimpleNamespace(fetchItem=lambda rating_key: calls.append(rating_key) or item)
     monkeypatch.setattr(plex_client, "_connect", lambda _: plex)
 
-    assert plex_client.mark_unwatched(connection, 456) is None
+    assert plex_client.mark(connection, 456, "watched") is None
     assert calls == [456, "marked"]
 
 

@@ -16,6 +16,10 @@ jobs:
     name: Validate PlexEx
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: read
+      pull-requests: write
+
     outputs:
       version: ${{ steps.version.outputs.value }}
 
@@ -37,9 +41,57 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.14.7"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
 
       - name: Compile integration
         run: python -m compileall -q custom_components/plexex
+
+      - name: Install test requirements
+        run: python -m pip install -r requirements_test.txt
+
+      - name: Run tests
+        id: tests
+        run: >-
+          python -m pytest
+          --junit-xml=test-results.xml
+          --cov
+          --cov-report=term-missing
+          --cov-report=xml:coverage.xml
+
+      - name: Publish test results
+        uses: dorny/test-reporter@v3
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        with:
+          name: Tests
+          path: test-results.xml
+          reporter: python-xunit
+
+      - name: Publish coverage on the pull request
+        uses: orgoro/coverage@v3
+        if: >-
+          github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          coverageFile: coverage.xml
+          token: ${{ github.token }}
+          thresholdAll: 0.8
+          thresholdNew: 0.8
+          thresholdModified: 0.8
+
+      - name: Check test coverage of each file
+        shell: bash
+        run: |
+          failed=0
+
+          for file in custom_components/plexex/*.py; do
+            if ! python -m coverage report --include="$file" --fail-under=80 >/dev/null; then
+              echo "::error file=$file::Test coverage of $file is below 80%."
+              failed=1
+            fi
+          done
+
+          exit "$failed"
 
       - name: Read and validate version
         id: version

@@ -4,6 +4,8 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.plexex.const import PLEX_DOMAIN
 
+from tests.common import FakePlex
+
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     yield
@@ -33,3 +35,26 @@ def mock_setup_entry():
         "custom_components.plexex.async_setup_entry", return_value=True
     ) as mock_setup:
         yield mock_setup
+
+@pytest.fixture
+def fake_plex():
+    """Answer the Plex calls of a PlexEx entry that is set up for real."""
+    plex = FakePlex()
+
+    # Plain functions, not mocks: the harness runs a Mock inline instead of in
+    # the executor, which would change the timing the marker engine sees.
+    def get_capabilities(connection):
+        if plex.error is not None:
+            raise plex.error
+        return plex.capabilities
+
+    def get_markers(connection, rating_key):
+        if plex.error is not None:
+            raise plex.error
+        return plex.markers.get(rating_key)
+
+    with (
+        patch("custom_components.plexex.coordinator.get_capabilities", get_capabilities),
+        patch("custom_components.plexex.playback.get_markers", get_markers),
+    ):
+        yield plex

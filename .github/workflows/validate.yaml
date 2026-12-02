@@ -59,6 +59,13 @@ jobs:
           --cov-report=term-missing
           --cov-report=xml:coverage.xml
 
+      - name: Check coverage of changed lines
+        if: github.event_name == 'pull_request'
+        run: >-
+          diff-cover coverage.xml
+          --compare-branch=origin/${{ github.base_ref }}
+          --fail-under=80
+
       - name: Publish test results
         uses: dorny/test-reporter@v3
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}

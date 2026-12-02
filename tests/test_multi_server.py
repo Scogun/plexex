@@ -70,7 +70,7 @@ async def test_resolve_connection_requires_server_when_multiple_are_configured(
 
 
 async def test_config_flow_can_add_a_second_plex_server(
-    hass, multiple_plex_entries
+    hass, multiple_plex_entries, mock_setup_entry
 ):
     plex_entry, second_plex_entry = multiple_plex_entries
 

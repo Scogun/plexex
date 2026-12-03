@@ -2,12 +2,15 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+from homeassistant.helpers.json import json_dumps
 from plexapi.exceptions import PlexApiException
 from requests import RequestException
 
 from custom_components.plexex import plex_client
 from custom_components.plexex.models import (
+    AudioChannels,
     Marker,
+    MediaDetails,
     MediaMarkers,
     PlexCapabilities,
     PlexConnection,
@@ -333,4 +336,136 @@ def test_get_markers_includes_episode_metadata(monkeypatch, connection):
         season=2,
         episode=3,
         markers=(Marker("commercial", False, 50, 100),),
+    )
+
+
+
+def _video_item(media, **attributes):
+    """Return a movie the way PlexAPI describes it, without markers."""
+    return SimpleNamespace(
+        type="movie",
+        ratingKey=123,
+        title="A Movie",
+        markers=[],
+        media=media,
+        reload=lambda **kwargs: None,
+        **attributes,
+    )
+
+
+def _audio(channels, layout=None, selected=False):
+    return SimpleNamespace(
+        channels=channels, audioChannelLayout=layout, selected=selected
+    )
+
+
+def _media(streams, **attributes):
+    part = SimpleNamespace(
+        file="/media/movies/A Movie (2024).mkv", audioStreams=lambda: streams
+    )
+    return SimpleNamespace(
+        **{
+            "duration": 7_200_000,
+            "aspectRatio": 2.35,
+            "audioChannels": 2,
+            "parts": [part],
+            **attributes,
+        }
+    )
+
+
+def _details(monkeypatch, connection, item):
+    monkeypatch.setattr(
+        plex_client, "_connect", lambda _: SimpleNamespace(fetchItem=lambda _: item)
+    )
+    return plex_client.get_markers(connection, 123).details
+
+
+def test_get_markers_describes_the_first_version_and_selected_audio(
+    monkeypatch, connection
+):
+    streams = [_audio(2, "stereo"), _audio(8, "7.1", selected=True)]
+    item = _video_item(
+        [_media(streams), _media([], aspectRatio=1.78)],
+        duration=7_100_000,
+        editionTitle="Director's Cut",
+    )
+
+    assert _details(monkeypatch, connection, item) == MediaDetails(
+        duration=7_200_000,
+        edition="Director's Cut",
+        file="/media/movies/A Movie (2024).mkv",
+        aspect_ratio=2.35,
+        audio_channels=AudioChannels.SURROUND_7_1,
+    )
+
+
+def test_get_markers_uses_the_first_audio_stream_when_none_is_selected(
+    monkeypatch, connection
+):
+    streams = [_audio(3, "2.1"), _audio(2, "stereo")]
+
+    details = _details(monkeypatch, connection, _video_item([_media(streams)]))
+
+    assert details.audio_channels is AudioChannels.STEREO_LFE
+    assert details.edition is None
+
+
+def test_get_markers_falls_back_to_the_version_without_audio_streams(
+    monkeypatch, connection
+):
+    details = _details(monkeypatch, connection, _video_item([_media([])]))
+
+    assert details.audio_channels is AudioChannels.STEREO
+
+
+def test_get_markers_without_a_version_only_knows_the_duration(
+    monkeypatch, connection
+):
+    details = _details(monkeypatch, connection, _video_item([], duration=5_000))
+
+    assert details == MediaDetails(duration=5_000)
+
+
+@pytest.mark.parametrize(
+    ("count", "layout", "expected"),
+    [
+        # The layout tells a subwoofer channel from a full-range one.
+        (3, "2.1", AudioChannels.STEREO_LFE),
+        (3, "3.0", AudioChannels.SURROUND_3_0),
+        (6, "5.1(side)", AudioChannels.SURROUND_5_1),
+        (6, "6.0", AudioChannels.SURROUND_6_0),
+        (8, "7.1(wide)", AudioChannels.SURROUND_7_1),
+        (1, "mono", AudioChannels.MONO),
+        (2, "Stereo", AudioChannels.STEREO),
+        (4, "quad", AudioChannels.SURROUND_4_0),
+        (None, "5.1", AudioChannels.SURROUND_5_1),
+        # Without a usable layout the number of channels decides.
+        (1, None, AudioChannels.MONO),
+        (2, None, AudioChannels.STEREO),
+        (3, None, AudioChannels.SURROUND_3_0),
+        (6, None, AudioChannels.SURROUND_5_1),
+        (7, None, AudioChannels.SURROUND_6_1),
+        (8, None, AudioChannels.SURROUND_7_1),
+        (6, "hexagonal", AudioChannels.SURROUND_5_1),
+        (8, "22.2", AudioChannels.SURROUND_7_1),
+        # Nothing PlexEx has a name for.
+        (12, None, None),
+        (None, "22.2", None),
+        (None, None, None),
+        (0, None, None),
+    ],
+)
+def test_audio_channels_are_named_from_the_layout_or_the_count(
+    count, layout, expected
+):
+    assert plex_client._audio_channels(count, layout) is expected
+
+
+def test_audio_channels_are_reported_as_their_name():
+    """Events and templates see the plain value, such as "5.1"."""
+    assert AudioChannels.SURROUND_5_1 == "5.1"
+    assert f"{AudioChannels.STEREO_LFE}" == "2.1"
+    assert json_dumps({"audio_channels": AudioChannels.STEREO}) == (
+        '{"audio_channels":"2.0"}'
     )

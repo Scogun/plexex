@@ -15,9 +15,22 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.plexex.const import DOMAIN, PLEX_DOMAIN
-from custom_components.plexex.models import Marker, MediaMarkers, PlexCapabilities
+from custom_components.plexex.models import (
+    AudioChannels,
+    Marker,
+    MediaDetails,
+    MediaMarkers,
+    PlexCapabilities,
+)
 
 INTRO = Marker("intro", False, 10_000, 40_000)
+DETAILS = MediaDetails(
+    duration=2_700_000,
+    edition=None,
+    file="/media/tv/Example Show/S01E01.mkv",
+    aspect_ratio=1.78,
+    audio_channels=AudioChannels.SURROUND_5_1,
+)
 
 
 class FakePlex:
@@ -36,7 +49,11 @@ class FakePlex:
         self.error: Exception | None = None
 
 
-def media_markers(rating_key: int = 123, markers: tuple[Marker, ...] = (INTRO,)):
+def media_markers(
+    rating_key: int = 123,
+    markers: tuple[Marker, ...] = (INTRO,),
+    details: MediaDetails = DETAILS,
+):
     """Return an episode with the given markers."""
     return MediaMarkers(
         rating_key=rating_key,
@@ -46,6 +63,7 @@ def media_markers(rating_key: int = 123, markers: tuple[Marker, ...] = (INTRO,))
         season=1,
         episode=1,
         markers=markers,
+        details=details,
     )
 
 

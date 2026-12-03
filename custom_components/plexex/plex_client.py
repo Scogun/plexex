@@ -1,5 +1,6 @@
 """Synchronous PlexAPI operations."""
 import logging
+import re
 from typing import Any
 from plexapi.exceptions import PlexApiException
 from plexapi.myplex import MyPlexAccount
@@ -7,7 +8,14 @@ from plexapi.server import PlexServer
 from requests import RequestException, Session
 
 from .const import MARKER_TYPES
-from .models import Marker, MediaMarkers, PlexCapabilities, PlexConnection
+from .models import (
+    AudioChannels,
+    Marker,
+    MediaDetails,
+    MediaMarkers,
+    PlexCapabilities,
+    PlexConnection,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,6 +95,65 @@ def mark(connection: PlexConnection, rating_key: int, status: str) -> None:
     method = {"watched": "markWatched", "unwatched": "markUnwatched"}[status]
     getattr(plex.fetchItem(rating_key), method)()
 
+# Layouts Plex names in words; the others start with their channel numbers.
+_NAMED_LAYOUTS = {
+    "mono": AudioChannels.MONO,
+    "stereo": AudioChannels.STEREO,
+    "quad": AudioChannels.SURROUND_4_0,
+}
+
+
+def _audio_channels(count: int | None, layout: str | None = None) -> AudioChannels | None:
+    """Name the audio channels of a stream, such as 5.1.
+
+    The layout Plex reports tells a subwoofer channel from a full-range one,
+    as in 2.1 against 3.0. Without a usable layout the name follows from the
+    number of channels, where six or more are taken to include a subwoofer.
+    """
+    names = []
+    if layout:
+        layout = layout.lower()
+        if layout in _NAMED_LAYOUTS:
+            return _NAMED_LAYOUTS[layout]
+        # "5.1(side)" and the like.
+        if match := re.match(r"\d+\.\d+", layout):
+            names.append(match[0])
+    if count:
+        names.append(f"{count - 1}.1" if count >= 6 else f"{count}.0")
+    for name in names:
+        try:
+            return AudioChannels(name)
+        except ValueError:
+            continue
+    return None
+
+
+def _media_details(item: Any) -> MediaDetails:
+    """Describe the first version of an item and its selected audio stream."""
+    media = next(iter(getattr(item, "media", None) or ()), None)
+    if media is None:
+        return MediaDetails(duration=getattr(item, "duration", None))
+
+    part = next(iter(media.parts or ()), None)
+    audio_streams = part.audioStreams() if part is not None else []
+    # The stream Plex plays by default; the first one if none is marked.
+    audio = next(
+        (stream for stream in audio_streams if stream.selected),
+        next(iter(audio_streams), None),
+    )
+    return MediaDetails(
+        duration=media.duration or getattr(item, "duration", None),
+        edition=getattr(item, "editionTitle", None),
+        file=part.file if part is not None else None,
+        aspect_ratio=media.aspectRatio,
+        audio_channels=(
+            _audio_channels(audio.channels, audio.audioChannelLayout)
+            if audio is not None
+            else _audio_channels(media.audioChannels)
+        ),
+    )
+
+
 def get_markers(connection: PlexConnection, rating_key: int) -> MediaMarkers | None:
     """Fetch the markers of a movie or an episode with cacheable metadata."""
     plex = _connect(connection)
@@ -116,4 +183,5 @@ def get_markers(connection: PlexConnection, rating_key: int) -> MediaMarkers | N
         season=item.parentIndex if is_episode else None,
         episode=item.index if is_episode else None,
         markers=tuple(sorted(markers, key=lambda marker: marker.start)),
+        details=_media_details(item),
     )

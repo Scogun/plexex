@@ -9,6 +9,7 @@ PlexEx extends an existing Plex Media Server connection with automation actions 
 - A diagnostic binary sensor that reports whether the Plex account has an active Plex Pass subscription.
 - A **Playback event** event entity that reports when playback of a movie or an episode enters or leaves a Plex marker: intro, credits, final credits, or commercial. There is one entity for the whole server and one for each Plex player. Each event type is also fired as a Home Assistant event, for example `plexex_final_credits_started`.
 - Automation triggers for the same events, such as `plexex.final_credits_started`, each with its own target players and a before/after offset.
+- Events and triggers for a player starting or stopping a movie or an episode, with media details such as audio channels, aspect ratio and edition.
 
 PlexEx reuses the URL and token stored by the official Home Assistant Plex integration. It does not ask for Plex credentials again.
 
@@ -318,11 +319,70 @@ Two limits follow from how markers are tracked:
 - If playback is already inside a marker when PlexEx starts, PlexEx establishes a baseline and does not fire `*_started` for it.
 - Moving the position while paused only moves the baseline; resuming inside a marker after that fires nothing.
 
+## Playback started and stopped
+
+PlexEx also reports when a Plex player starts or stops playing a movie or an episode, together with technical details of the item. Use it to switch a receiver's sound mode, set projector masking for the aspect ratio, or bring the lights back when playback ends.
+
+| Event type | Fires when a player |
+|---|---|
+| `playback_started` | starts playing a movie or an episode |
+| `playback_stopped` | stops playing it, or moves on to another item |
+
+Both are available the same three ways as the marker events: on the **Playback event** entities, as `plexex_playback_started` and `plexex_playback_stopped` bus events, and as automation triggers:
+
+```yaml
+triggers:
+  - trigger: plexex.playback_started
+    target:
+      entity_id: media_player.plex_plex_for_apple_tv_living_room
+conditions:
+  - condition: template
+    value_template: "{{ trigger.audio_channels in ['5.1', '7.1'] }}"
+```
+
+The triggers take the same target as the marker triggers. In place of an offset they have an optional `for`: how long the player has to keep playing, or to stay stopped, before the trigger fires.
+
+```yaml
+triggers:
+  - trigger: plexex.playback_stopped
+    target:
+      entity_id: media_player.plex_plex_for_apple_tv_living_room
+    options:
+      for: "00:00:10"
+```
+
+- **`playback_started` with `for`:** fires only if the player has not stopped that item within the given time. A pause in between does not cancel it; a stop does.
+- **`playback_stopped` with `for`:** fires only if nothing starts on that player within the given time. This keeps the lights down between two episodes, and through a player that drops out for a moment.
+- Without `for` both fire at once. The **Playback event** entities and the bus events are never delayed.
+- `trigger.for` holds the duration. The other trigger data, including `view_offset`, describes the moment the playback started or stopped, not the moment the trigger fired.
+
+### Media details
+
+The event data has the fields of the marker [event data](#event-data), without the marker fields, plus:
+
+| Field | Description |
+|---|---|
+| `duration` | Length of the item in milliseconds |
+| `edition` | Edition of a movie, for example `Director's Cut`; `null` if none |
+| `file` | Path of the media file on the Plex server |
+| `aspect_ratio` | Aspect ratio, for example `2.35` |
+| `audio_channels` | Audio channel layout: one of `1.0`, `2.0`, `2.1`, `3.0`, `3.1`, `4.0`, `4.1`, `5.0`, `5.1`, `6.0`, `6.1`, `7.0`, `7.1`. It follows the layout Plex reports; without one, six or more channels are taken to include a subwoofer channel. `null` for anything else |
+
+The details come from the Plex library. They describe the first version of the item and the audio stream Plex selects for it. They do not know which version or audio track a particular player chose, or what a transcode delivers to it. A field is `null` when Plex does not report it.
+
+### When the events fire
+
+- **Start:** when a player begins a movie or an episode. The event waits until PlexEx has read the item from Plex, so it can arrive a moment after playback begins, or later if Plex cannot be reached at that time. `view_offset` shows where playback was.
+- **Stop:** when the player leaves the playing and paused states, including when it becomes idle or unavailable, and when it moves on to another item. Pausing and resuming are not stops.
+- **Already playing at startup:** a playback that is running when PlexEx starts reports only its stop.
+- **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
+- **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
+
 ## Technical notes
 
 - PlexAPI network calls run in Home Assistant's executor, not in the event loop.
 - Markers are cached per item until the cache is full. An item Plex had no markers for is read again the next time it is played, so markers Plex detects later are picked up without a restart. If Plex cannot be read, PlexEx tries again after a minute.
-- `plexex.search` covers movies, shows, seasons, and episodes. Marker events cover movies and TV episodes.
+- `plexex.search` covers movies, shows, seasons, and episodes. Marker and playback events cover movies and TV episodes.
 - PlexEx creates one diagnostic binary sensor for each configured Plex server.
 - PlexAPI is supplied by the official Plex integration dependency; PlexEx does not install a second version.
 

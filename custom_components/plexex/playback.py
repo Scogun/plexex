@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 import logging
 from typing import Any
@@ -24,7 +24,15 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .common import get_plex_entry, resolve_plex_connection
-from .const import DOMAIN, EVENT_PREFIX, MARKER_ENDED, MARKER_STARTED
+from .const import (
+    DOMAIN,
+    EVENT_PREFIX,
+    MARKER_ENDED,
+    MARKER_STARTED,
+    PLAYBACK_KIND,
+    PLAYBACK_STARTED,
+    PLAYBACK_STOPPED,
+)
 from .models import Marker, MediaMarkers
 from .plex_client import get_markers
 
@@ -44,6 +52,9 @@ class MarkerListener:
 
     The offset is in seconds: negative is before the marker boundary, positive
     after it. The listener is notified with the data of the event.
+
+    With the playback kind it is told when a player starts or stops a movie or
+    an episode; the offset does not apply there.
     """
 
     kind: str
@@ -101,6 +112,11 @@ class Playback:
     user: str | None
     player_name: str | None
     checked_position: float = BEFORE_MEDIA_START
+    # Set once the start of this playback was handled; also what its stop is
+    # reported with. It stays empty for media that is not a movie or an episode.
+    media: MediaMarkers | None = None
+    # Already running when PlexEx started, so its start is not reported.
+    seeded: bool = False
 
     def position_at(self, now: datetime) -> float:
         """Estimate the position from the latest Plex position update."""
@@ -183,7 +199,10 @@ class PlexPlaybackMonitor:
     ) -> None:
         """Record the playback position of one Plex media player."""
         if state is None or state.state not in {"playing", "paused"}:
-            self._playbacks.pop(entity_id, None)
+            # Idle, off or unavailable all mean the player stopped playing.
+            stopped = self._playbacks.pop(entity_id, None)
+            if stopped is not None:
+                self._async_report_stopped(entity_id, stopped)
             return
 
         attributes = state.attributes
@@ -206,14 +225,21 @@ class PlexPlaybackMonitor:
 
         previous = self._playbacks.get(entity_id)
         if previous is not None and previous.rating_key == rating_key:
+            playback.media = previous.media
+            playback.seeded = previous.seeded
             if previous.playing or playback.playing:
                 playback.checked_position = previous.checked_position
             else:
                 # Scrubbing while paused only moves the baseline.
                 playback.checked_position = playback.position
-        elif seed:
-            # Already running when PlexEx started: report nothing it passed.
-            playback.checked_position = playback.position_at(dt_util.utcnow())
+        else:
+            if previous is not None:
+                # The player moved on to another item.
+                self._async_report_stopped(entity_id, previous)
+            if seed:
+                # Already running when PlexEx started: report nothing it passed.
+                playback.checked_position = playback.position_at(dt_util.utcnow())
+                playback.seeded = True
         self._playbacks[entity_id] = playback
 
         if previous is None or previous.rating_key != rating_key:
@@ -222,6 +248,7 @@ class PlexPlaybackMonitor:
             if media is not None and not media.markers:
                 del self._markers[rating_key]
         await self._async_load_markers(rating_key)
+        self._async_report_started(entity_id)
         self._async_check_positions(dt_util.utcnow())
 
     async def _async_load_markers(self, rating_key: int) -> None:
@@ -296,7 +323,7 @@ class PlexPlaybackMonitor:
             if media is None:
                 continue
             for marker in media.markers:
-                event = (entity_id, playback, media, marker, position)
+                event = (entity_id, playback, media, position, marker)
                 for phase in (MARKER_STARTED, MARKER_ENDED):
                     if _crossed(marker, phase, 0, checked, position):
                         self.hass.bus.async_fire(
@@ -310,15 +337,58 @@ class PlexPlaybackMonitor:
                     ):
                         listener.notify(self._event_data(*event))
 
-    def _event_data(
+    @callback
+    def _async_report_started(self, entity_id: str) -> None:
+        """Report that a player started a movie or an episode, once it is known.
+
+        The start waits for the metadata from Plex, which also tells whether
+        the item is a movie or an episode at all.
+        """
+        playback = self._playbacks.get(entity_id)
+        if playback is None or playback.media is not None:
+            # Nothing is playing, or the start was handled on an earlier update.
+            return
+        media = self._markers.get(playback.rating_key)
+        if media is None:
+            # Not read from Plex yet, or not a movie or an episode.
+            return
+        playback.media = media
+        if not playback.seeded:
+            self._async_report_playback(PLAYBACK_STARTED, entity_id, playback)
+
+    @callback
+    def _async_report_stopped(self, entity_id: str, playback: Playback) -> None:
+        """Report that a player stopped the movie or episode it was playing."""
+        if playback.media is not None:
+            self._async_report_playback(PLAYBACK_STOPPED, entity_id, playback)
+
+    @callback
+    def _async_report_playback(
+        self, phase: str, entity_id: str, playback: Playback
+    ) -> None:
+        """Fire the event of a playback that started or stopped."""
+        media = playback.media
+        assert media is not None
+        data = {
+            **self._playback_data(
+                entity_id, playback, media, playback.position_at(dt_util.utcnow())
+            ),
+            **asdict(media.details),
+        }
+        self.hass.bus.async_fire(f"{EVENT_PREFIX}{PLAYBACK_KIND}_{phase}", data)
+        listeners = self.hass.data.get(DATA_MARKER_LISTENERS, ())
+        for listener in tuple(listeners):
+            if listener.kind == PLAYBACK_KIND and listener.phase == phase:
+                listener.notify(dict(data))
+
+    def _playback_data(
         self,
         entity_id: str,
         playback: Playback,
         media: MediaMarkers,
-        marker: Marker,
         position: float,
     ) -> dict[str, Any]:
-        """Describe a marker of the media a player is playing."""
+        """Describe the media a player is playing."""
         return {
             "server": self._entry.entry_id,
             "rating_key": playback.rating_key,
@@ -327,12 +397,25 @@ class PlexPlaybackMonitor:
             "show_title": media.show_title,
             "season": media.season,
             "episode": media.episode,
-            "marker_type": marker.type,
-            "final": marker.final,
             "view_offset": round(position * 1000),
-            "marker_start": marker.start,
-            "marker_end": marker.end,
             "user": playback.user,
             "player_name": playback.player_name,
             "player_id": entity_id,
+        }
+
+    def _event_data(
+        self,
+        entity_id: str,
+        playback: Playback,
+        media: MediaMarkers,
+        position: float,
+        marker: Marker
+    ) -> dict[str, Any]:
+        """Describe a marker of the media a player is playing."""
+        return {
+            **self._playback_data(entity_id, playback, media, position),
+            "marker_type": marker.type,
+            "final": marker.final,
+            "marker_start": marker.start,
+            "marker_end": marker.end,
         }

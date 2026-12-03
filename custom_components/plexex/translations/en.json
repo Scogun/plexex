@@ -27,7 +27,9 @@
               "commercial_started": "Commercial started",
               "commercial_ended": "Commercial ended",
               "final_credits_started": "Final credits started",
-              "final_credits_ended": "Final credits ended"
+              "final_credits_ended": "Final credits ended",
+              "playback_started": "Playback started",
+              "playback_stopped": "Playback stopped"
             }
           }
         }
@@ -112,6 +114,26 @@
         "offset": {
           "name": "Offset",
           "description": "Time to trigger before or after the end of the marker (maximum 5 minutes)."
+        }
+      }
+    },
+    "playback_started": {
+      "name": "Plex playback started",
+      "description": "Triggers when a Plex player starts playing a movie or an episode.",
+      "fields": {
+        "for": {
+          "name": "For at least",
+          "description": "How long the player has to keep playing before the trigger fires."
+        }
+      }
+    },
+    "playback_stopped": {
+      "name": "Plex playback stopped",
+      "description": "Triggers when a Plex player stops playing a movie or an episode.",
+      "fields": {
+        "for": {
+          "name": "For at least",
+          "description": "How long the player has to stay stopped before the trigger fires. A new playback within this time cancels it."
         }
       }
     }

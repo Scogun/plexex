@@ -59,8 +59,10 @@ async def _automation_calls(hass, trigger):
     return calls
 
 
-async def test_every_marker_event_has_a_trigger(hass):
+async def test_every_playback_event_has_a_trigger(hass):
     assert set(await async_get_triggers(hass)) == {
+        "playback_started",
+        "playback_stopped",
         "intro_started",
         "intro_ended",
         "credits_started",
@@ -254,5 +256,207 @@ async def test_target_that_is_not_a_plex_player_never_fires(hass, freezer, playe
     )
 
     await _play_into_the_intro(hass, freezer, player)
+
+    assert not calls
+
+
+
+async def _playback_automation_calls(hass, trigger):
+    """Return the calls of an automation that runs on a start or stop trigger."""
+    calls = async_mock_service(hass, "test", "playback")
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "triggers": trigger,
+                "actions": {
+                    "action": "test.playback",
+                    "data": {
+                        "player": "{{ trigger.entity_id }}",
+                        "event": "{{ trigger.event }}",
+                        "title": "{{ trigger.title }}",
+                        "surround": "{{ trigger.audio_channels == '5.1' }}",
+                        "aspect_ratio": "{{ trigger.aspect_ratio }}",
+                        "view_offset": "{{ trigger.view_offset }}",
+                    },
+                },
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    return calls
+
+
+async def test_playback_triggers_report_start_and_stop_with_details(
+    hass, freezer, player
+):
+    calls = await _playback_automation_calls(
+        hass,
+        [
+            {"trigger": "plexex.playback_started"},
+            {"trigger": "plexex.playback_stopped"},
+        ],
+    )
+
+    await async_set_playback(hass, player.entity_id, 5)
+    hass.states.async_set(player.entity_id, "unavailable")
+    await hass.async_block_till_done()
+
+    assert [call.data for call in calls] == [
+        {
+            "player": player.entity_id,
+            "event": "playback_started",
+            "title": "Pilot",
+            "surround": True,
+            "aspect_ratio": 1.78,
+            "view_offset": 5000,
+        },
+        {
+            "player": player.entity_id,
+            "event": "playback_stopped",
+            "title": "Pilot",
+            "surround": True,
+            "aspect_ratio": 1.78,
+            "view_offset": 5000,
+        },
+    ]
+
+
+async def test_playback_trigger_follows_only_its_target(hass, plex_entry, player):
+    bedroom = add_plex_player(hass, plex_entry, "bedroom")
+    calls = await _playback_automation_calls(
+        hass,
+        {
+            "trigger": "plexex.playback_started",
+            "target": {"entity_id": bedroom.entity_id},
+        },
+    )
+
+    await async_set_playback(hass, player.entity_id, 0)
+    assert not calls
+
+    await async_set_playback(hass, bedroom.entity_id, 0)
+    assert [call.data["player"] for call in calls] == [bedroom.entity_id]
+
+
+async def test_playback_trigger_fires_at_once_by_default(hass):
+    config = await TRIGGERS["playback_started"].async_validate_config(hass, {})
+
+    assert config == {"options": {"for": timedelta(0)}}
+
+
+@pytest.mark.parametrize(
+    "options", [{"offset": "00:00:05"}, {"for": "-00:00:05"}, {"for": "soon"}]
+)
+async def test_playback_trigger_rejects_an_offset_or_a_bad_duration(hass, options):
+    with pytest.raises(probatio.Invalid):
+        await TRIGGERS["playback_stopped"].async_validate_config(
+            hass, {"options": options}
+        )
+
+
+async def test_started_for_fires_once_the_player_kept_playing(
+    hass, freezer, player
+):
+    calls = await _playback_automation_calls(
+        hass, {"trigger": "plexex.playback_started", "options": {"for": "00:00:10"}}
+    )
+
+    await async_set_playback(hass, player.entity_id, 0)
+    await async_play_for(hass, freezer, 9)
+    assert not calls
+
+    await async_play_for(hass, freezer, 2)
+    assert [call.data["event"] for call in calls] == ["playback_started"]
+    # Reported with the position the playback started at.
+    assert calls[0].data["view_offset"] == 0
+
+
+async def test_started_for_is_cancelled_by_a_stop(hass, freezer, player):
+    calls = await _playback_automation_calls(
+        hass, {"trigger": "plexex.playback_started", "options": {"for": "00:00:10"}}
+    )
+
+    await async_set_playback(hass, player.entity_id, 0)
+    await async_play_for(hass, freezer, 5)
+    hass.states.async_set(player.entity_id, "idle")
+    await hass.async_block_till_done()
+    await async_play_for(hass, freezer, 30)
+
+    assert not calls
+
+
+async def test_stopped_for_ignores_a_stop_followed_by_the_next_item(
+    hass, freezer, fake_plex, player
+):
+    fake_plex.markers[456] = media_markers(456)
+    calls = await _playback_automation_calls(
+        hass, {"trigger": "plexex.playback_stopped", "options": {"for": "00:00:10"}}
+    )
+
+    await async_set_playback(hass, player.entity_id, 0)
+    # The next episode: a stop of the first one and a start of the second.
+    await async_set_playback(hass, player.entity_id, 0, rating_key=456)
+    await async_play_for(hass, freezer, 30)
+    assert not calls
+
+    hass.states.async_set(player.entity_id, "idle")
+    await hass.async_block_till_done()
+    await async_play_for(hass, freezer, 9)
+    assert not calls
+
+    await async_play_for(hass, freezer, 2)
+    assert [call.data["event"] for call in calls] == ["playback_stopped"]
+
+
+async def test_stopped_for_is_cancelled_by_resuming_the_same_item(
+    hass, freezer, player
+):
+    calls = await _playback_automation_calls(
+        hass, {"trigger": "plexex.playback_stopped", "options": {"for": "00:00:10"}}
+    )
+
+    await async_set_playback(hass, player.entity_id, 100)
+    hass.states.async_set(player.entity_id, "unavailable")
+    await hass.async_block_till_done()
+    await async_play_for(hass, freezer, 3)
+    await async_set_playback(hass, player.entity_id, 100)
+    await async_play_for(hass, freezer, 30)
+
+    assert not calls
+
+
+async def test_waiting_for_one_player_does_not_delay_another(
+    hass, freezer, plex_entry, player
+):
+    bedroom = add_plex_player(hass, plex_entry, "bedroom")
+    calls = await _playback_automation_calls(
+        hass, {"trigger": "plexex.playback_started", "options": {"for": "00:00:10"}}
+    )
+
+    await async_set_playback(hass, player.entity_id, 0)
+    await async_play_for(hass, freezer, 6)
+    await async_set_playback(hass, bedroom.entity_id, 0)
+    await async_play_for(hass, freezer, 5)
+    assert [call.data["player"] for call in calls] == [player.entity_id]
+
+    await async_play_for(hass, freezer, 6)
+    assert [call.data["player"] for call in calls] == [
+        player.entity_id,
+        bedroom.entity_id,
+    ]
+
+
+async def test_turning_the_automation_off_stops_waiting(hass, freezer, player):
+    calls = await _playback_automation_calls(
+        hass, {"trigger": "plexex.playback_started", "options": {"for": "00:00:10"}}
+    )
+
+    await async_set_playback(hass, player.entity_id, 0)
+    await hass.services.async_call(
+        "automation", "turn_off", {"entity_id": "all"}, blocking=True
+    )
+    await async_play_for(hass, freezer, 30)
 
     assert not calls

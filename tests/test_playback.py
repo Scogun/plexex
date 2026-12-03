@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from homeassistant.core import State
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.plexex.const import (
@@ -474,3 +475,94 @@ async def test_seed_active_players_only_seeds_media_players(
     assert args[0] == "media_player.living_room"
     assert args[1].state == state.state
     assert kwargs == {"seed": True}
+
+
+INTRO = Marker("intro", False, 10_000, 40_000)
+FINAL_CREDITS = Marker(MARKER_TYPE_CREDITS, True, 600_000, 700_000)
+
+
+def _paused_at(position, rating_key=123):
+    """Return a paused playback, whose position does not move with the clock."""
+    return Playback(
+        rating_key=rating_key,
+        playing=False,
+        position=position,
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        user=None,
+        player_name=None,
+    )
+
+
+@pytest.fixture
+def playing_monitor(monitor):
+    """Return a monitor that knows a movie with an intro and final credits."""
+    monitor._markers[123] = _media_markers(123, (INTRO, FINAL_CREDITS))
+    return monitor
+
+
+@pytest.mark.parametrize(
+    ("position", "expected"),
+    [
+        (9.9, None),
+        (10, INTRO),
+        (39.9, INTRO),
+        # The end of a marker is no longer inside it.
+        (40, None),
+        (300, None),
+        (600, FINAL_CREDITS),
+        (700, None),
+    ],
+)
+def test_current_marker_is_the_one_around_the_position(
+    playing_monitor, position, expected
+):
+    playing_monitor._playbacks["media_player.living_room"] = _paused_at(position)
+
+    assert (
+        playing_monitor.async_get_current_marker("media_player.living_room")
+        is expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("position", "kinds", "expected"),
+    [
+        (20, ["intro"], INTRO),
+        (20, ["credits", "final_credits"], None),
+        (20, ["credits", "intro"], INTRO),
+        (650, ["final_credits"], FINAL_CREDITS),
+        # Final credits are their own kind, not plain credits.
+        (650, ["credits"], None),
+        (650, [], FINAL_CREDITS),
+    ],
+)
+def test_current_marker_can_be_limited_to_kinds(
+    playing_monitor, position, kinds, expected
+):
+    playing_monitor._playbacks["media_player.living_room"] = _paused_at(position)
+
+    assert (
+        playing_monitor.async_get_current_marker("media_player.living_room", kinds)
+        is expected
+    )
+
+
+def test_current_marker_follows_the_estimated_position(playing_monitor, freezer):
+    """A playing item has moved on since Plex last reported its position."""
+    playback = _paused_at(8)
+    playback.playing = True
+    playback.updated_at = dt_util.utcnow() - timedelta(seconds=5)
+    playing_monitor._playbacks["media_player.living_room"] = playback
+
+    assert playing_monitor.async_get_current_marker("media_player.living_room") is INTRO
+
+
+def test_no_current_marker_without_a_known_playback(playing_monitor):
+    # A player that is not playing.
+    assert playing_monitor.async_get_current_marker("media_player.bedroom") is None
+
+    # An item whose markers were not read yet, and one that is not a video.
+    playing_monitor._playbacks["media_player.living_room"] = _paused_at(20, 456)
+    assert playing_monitor.async_get_current_marker("media_player.living_room") is None
+    playing_monitor._markers[456] = None
+    assert playing_monitor.async_get_current_marker("media_player.living_room") is None

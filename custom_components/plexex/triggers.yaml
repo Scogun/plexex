@@ -1,10 +1,12 @@
+.target: &target
+  entity:
+    - integration: plex
+      domain: media_player
+    - integration: plexex
+      domain: event
+
 .trigger_common: &trigger_common
-  target:
-    entity:
-      - integration: plex
-        domain: media_player
-      - integration: plexex
-        domain: event
+  target: *target
   fields:
     offset:
       required: true
@@ -24,3 +26,15 @@ commercial_started: *trigger_common
 commercial_ended: *trigger_common
 final_credits_started: *trigger_common
 final_credits_ended: *trigger_common
+
+.playback_common: &playback_common
+  target: *target
+  fields:
+    for:
+      required: true
+      default: "00:00:00"
+      selector:
+        duration:
+
+playback_started: *playback_common
+playback_stopped: *playback_common

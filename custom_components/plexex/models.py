@@ -1,5 +1,6 @@
 """PlexEx data models."""
 from dataclasses import dataclass
+from enum import StrEnum
 
 from .const import MARKER_KIND_FINAL_CREDITS, MARKER_TYPE_CREDITS
 
@@ -40,6 +41,39 @@ class Marker:
         return self.type
 
 
+class AudioChannels(StrEnum):
+    """Audio channel layouts, named by full-range and subwoofer channels."""
+
+    MONO = "1.0"
+    STEREO = "2.0"
+    STEREO_LFE = "2.1"
+    SURROUND_3_0 = "3.0"
+    SURROUND_3_1 = "3.1"
+    SURROUND_4_0 = "4.0"
+    SURROUND_4_1 = "4.1"
+    SURROUND_5_0 = "5.0"
+    SURROUND_5_1 = "5.1"
+    SURROUND_6_0 = "6.0"
+    SURROUND_6_1 = "6.1"
+    SURROUND_7_0 = "7.0"
+    SURROUND_7_1 = "7.1"
+
+
+@dataclass(frozen=True)
+class MediaDetails:
+    """Technical details of a movie or an episode, as stored in the library.
+
+    They describe the first version of the item and its selected audio
+    stream, not what a transcode delivers to the player.
+    """
+
+    duration: int | None = None
+    edition: str | None = None
+    file: str | None = None
+    aspect_ratio: float | None = None
+    audio_channels: AudioChannels | None = None
+
+
 @dataclass(frozen=True)
 class MediaMarkers:
     """Markers of a movie or an episode, with the metadata events report."""
@@ -51,3 +85,4 @@ class MediaMarkers:
     season: int | None
     episode: int | None
     markers: tuple[Marker, ...]
+    details: MediaDetails = MediaDetails()

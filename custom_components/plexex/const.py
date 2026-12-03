@@ -24,9 +24,20 @@ MARKER_ENDED = "ended"
 # Event types of the playback event entity, e.g. "intro_started". Each one is
 # also fired on the Home Assistant bus with the domain prefix, e.g.
 # "plexex_intro_started".
-PLAYBACK_EVENT_TYPES = tuple(
+MARKER_EVENT_TYPES = tuple(
     f"{kind}_{phase}"
     for kind in MARKER_KINDS
     for phase in (MARKER_STARTED, MARKER_ENDED)
+)
+
+# A player starting or stopping a movie or an episode is reported the same
+# way, as "playback_started" and "playback_stopped".
+PLAYBACK_KIND = "playback"
+PLAYBACK_STARTED = "started"
+PLAYBACK_STOPPED = "stopped"
+PLAYBACK_EVENT_TYPES = (
+    *MARKER_EVENT_TYPES,
+    f"{PLAYBACK_KIND}_{PLAYBACK_STARTED}",
+    f"{PLAYBACK_KIND}_{PLAYBACK_STOPPED}",
 )
 EVENT_PREFIX = f"{DOMAIN}_"

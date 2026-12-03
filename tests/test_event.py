@@ -43,6 +43,17 @@ async def test_server_entity_reports_events_of_every_player(
     assert "server" not in state.attributes
 
 
+async def test_server_entity_reports_playback_start_and_stop(
+    hass, plex_entry, fake_plex
+):
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+    entity_id = _event_entity_id(hass, plexex_entry)
+
+    for event_type in ("playback_started", "playback_stopped"):
+        await _fire(hass, plexex_entry, event_type, "media_player.anything")
+        assert hass.states.get(entity_id).attributes["event_type"] == event_type
+
+
 async def test_events_of_another_server_are_ignored(hass, plex_entry, fake_plex):
     plexex_entry = await async_setup_plexex(hass, plex_entry)
 

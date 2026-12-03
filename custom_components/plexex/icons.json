@@ -23,6 +23,12 @@
     },
     "final_credits_ended": {
       "trigger": "mdi:filmstrip-off"
+    },
+    "playback_started": {
+      "trigger": "mdi:play-circle-outline"
+    },
+    "playback_stopped": {
+      "trigger": "mdi:stop-circle-outline"
     }
   }
 }

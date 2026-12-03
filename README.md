@@ -164,7 +164,60 @@ data:
 | `entity_id` | Yes | Media player created by the official Plex integration |
 | `markers` | No | Kinds of markers to skip: `intro`, `credits`, `final_credits`, `commercial`. Any marker is skipped when empty |
 
-The action fails if the player is not inside a marker (or not inside one of the selected kinds), so it is safe to call from a button. The seek itself is done by the official Plex integration through `media_player.media_seek`, so the player has to support seeking; Plex Web and other clients that cannot be controlled remotely do not. Skipping the final credits seeks to their end, which is usually the end of the item.
+The action fails if the player is not inside a marker (or not inside one of the selected kinds), so it is safe to call from a button. The seek itself is done by the official Plex integration through `media_player.media_seek`, so the player has to support remote seeking. In testing, support varied by player:
+
+<table>
+  <thead>
+    <tr>
+      <th>Plex app</th>
+      <th>Platform</th>
+      <th>Remote seek</th>
+      <th>Test status</th>
+    </tr>
+  </thead>
+  <tbody>
+   <tr>
+      <th>
+         Plex on Web 
+      </th>
+      <td></td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+   </tr>
+    <tr>
+      <th rowspan="3">Plex for Google TV</th>
+      <td>Android TV</td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>Fire TV</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr><td>NVIDIA SHIELD</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr>
+      <th rowspan="2">Plex Desktop</th>
+      <td>Windows</td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr>
+      <th rowspan="2">Plex HTPC</th>
+      <td>Windows</td>
+      <td style="text-align: center;">✅</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+   <tr>
+      <th>
+         Other platforms 
+      </th>
+      <td></td>
+      <td style="text-align: center;">❔</td>
+      <td>Not tested</td>
+   </tr>
+  </tbody>
+</table>
+
+Skipping the final credits seeks to their end, which is usually the end of the item.
 
 This action has no `server` field: PlexEx finds the server from the media player.
 

@@ -4,10 +4,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .const import DOMAIN, PLEX_DOMAIN
-from .models import PlexConnection
+from .models import PlexConnection, PlexExConfigEntry
 
 def get_plex_entry(
-        hass: HomeAssistant, plexex_entry: ConfigEntry
+        hass: HomeAssistant, plexex_entry: PlexExConfigEntry
 ) -> ConfigEntry | None:
     """Return the official Plex entry a PlexEx entry is linked to, if any."""
     server_id = plexex_entry.unique_id

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
@@ -11,18 +10,17 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import PlexCapabilitiesCoordinator
+from .models import PlexExConfigEntry
 
 
 async def async_setup_entry(
         hass: HomeAssistant,
-        entry: ConfigEntry,
+        entry: PlexExConfigEntry,
         async_add_entities,
 ) -> None:
     """Set up PlexEx binary sensors."""
-    coordinator: PlexCapabilitiesCoordinator = hass.data[DOMAIN][entry.entry_id]
-
     async_add_entities([
-        PlexPassBinarySensor(coordinator, entry),
+        PlexPassBinarySensor(entry.runtime_data.coordinator, entry),
     ])
 
 
@@ -40,7 +38,7 @@ class PlexPassBinarySensor(
     def __init__(
             self,
             coordinator: PlexCapabilitiesCoordinator,
-            entry: ConfigEntry,
+            entry: PlexExConfigEntry,
     ) -> None:
         """Initialize the sensor."""
         super().__init__(coordinator)

@@ -25,9 +25,9 @@ async def test_setup_and_unload_entry(hass, plex_entry, fake_plex):
     plexex_entry = await async_setup_plexex(hass, plex_entry)
 
     assert plexex_entry.state is ConfigEntryState.LOADED
-    assert isinstance(plexex_entry.runtime_data, PlexPlaybackMonitor)
+    assert isinstance(plexex_entry.runtime_data.monitor, PlexPlaybackMonitor)
     assert isinstance(
-        hass.data[DOMAIN][plexex_entry.entry_id], PlexCapabilitiesCoordinator
+        plexex_entry.runtime_data.coordinator, PlexCapabilitiesCoordinator
     )
     assert hass.services.has_service(DOMAIN, "search")
     assert hass.services.has_service(DOMAIN, "skip_marker")
@@ -36,7 +36,6 @@ async def test_setup_and_unload_entry(hass, plex_entry, fake_plex):
     await hass.async_block_till_done()
 
     assert plexex_entry.state is ConfigEntryState.NOT_LOADED
-    assert plexex_entry.entry_id not in hass.data[DOMAIN]
 
 
 async def test_setup_is_retried_while_the_plex_entry_is_missing(hass, fake_plex):

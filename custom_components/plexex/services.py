@@ -84,7 +84,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 marker
                 for entry in hass.config_entries.async_loaded_entries(DOMAIN)
                 if (
-                    marker := entry.runtime_data.async_get_current_marker(
+                    marker := entry.runtime_data.monitor.async_get_current_marker(
                         entity_id, kinds
                     )
                 )

@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 import logging
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import (
     CALLBACK_TYPE,
@@ -33,7 +32,7 @@ from .const import (
     PLAYBACK_STARTED,
     PLAYBACK_STOPPED,
 )
-from .models import Marker, MediaMarkers
+from .models import Marker, MediaMarkers, PlexExConfigEntry
 from .plex_client import get_markers
 
 _LOGGER = logging.getLogger(__name__)
@@ -128,7 +127,7 @@ class Playback:
 class PlexPlaybackMonitor:
     """Use Plex media-player state updates, without polling Plex sessions."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: PlexExConfigEntry) -> None:
         """Initialize the monitor for one linked Plex server."""
         self.hass = hass
         self._entry = entry

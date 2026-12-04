@@ -94,7 +94,7 @@ async def test_skip_marker_seeks_to_current_marker_end(
     marker = Marker("intro", False, 10_000, 42_500)
     get_current_marker = Mock(return_value=marker)
     plexex_entry.runtime_data = SimpleNamespace(
-        async_get_current_marker=get_current_marker
+        monitor=SimpleNamespace(async_get_current_marker=get_current_marker)
     )
     monkeypatch.setattr(
         hass.config_entries,
@@ -129,7 +129,7 @@ async def test_skip_marker_fails_when_no_matching_marker_is_active(
 ):
     get_current_marker = Mock(return_value=None)
     plexex_entry.runtime_data = SimpleNamespace(
-        async_get_current_marker=get_current_marker
+        monitor=SimpleNamespace(async_get_current_marker=get_current_marker)
     )
     monkeypatch.setattr(
         hass.config_entries,
@@ -255,7 +255,7 @@ async def test_skip_marker_without_markers_looks_for_any_marker(
 ):
     get_current_marker = Mock(return_value=None)
     plexex_entry.runtime_data = SimpleNamespace(
-        async_get_current_marker=get_current_marker
+        monitor=SimpleNamespace(async_get_current_marker=get_current_marker)
     )
     monkeypatch.setattr(
         hass.config_entries,

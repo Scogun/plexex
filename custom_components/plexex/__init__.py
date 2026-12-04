@@ -1,5 +1,4 @@
 """PlexEx custom integration."""
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.const import Platform
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
@@ -7,6 +6,7 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
 from .coordinator import create_coordinator
+from .models import PlexExConfigEntry, PlexExData
 from .playback import PlexPlaybackMonitor
 from .services import async_register_services
 
@@ -17,12 +17,11 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.EVENT]
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up PlexEx services."""
     async_register_services(hass)
-    hass.data.setdefault(DOMAIN, {})
     return True
 
 async def async_setup_entry(
         hass: HomeAssistant,
-        entry: ConfigEntry,
+        entry: PlexExConfigEntry,
 ) -> bool:
     """Set up PlexEx config entry."""
     try:
@@ -36,31 +35,27 @@ async def async_setup_entry(
     # unavailable. The sensor will be created as unavailable and retried.
     await coordinator_instance.async_refresh()
 
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = coordinator_instance
+    monitor = PlexPlaybackMonitor(hass, entry)
+    entry.runtime_data = PlexExData(
+        coordinator=coordinator_instance,
+        monitor=monitor,
+    )
 
     await hass.config_entries.async_forward_entry_setups(
         entry,
         PLATFORMS,
     )
-    # Kept on the entry so that actions can ask what a player is playing.
-    entry.runtime_data = PlexPlaybackMonitor(hass, entry)
-    entry.runtime_data.start()
+    monitor.start()
 
     return True
 
 
 async def async_unload_entry(
         hass: HomeAssistant,
-        entry: ConfigEntry,
+        entry: PlexExConfigEntry,
 ) -> bool:
     """Unload PlexEx config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(
+    return await hass.config_entries.async_unload_platforms(
         entry,
         PLATFORMS,
     )
-
-    if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id, None)
-
-    return unload_ok

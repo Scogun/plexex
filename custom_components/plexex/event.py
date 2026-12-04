@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.components.event import EventEntity
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -10,24 +10,25 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .common import get_plex_entry
 from .const import DOMAIN, EVENT_PREFIX, PLAYBACK_EVENT_TYPES
+from .models import PlexExConfigEntry
 
 EVENT_DOMAIN = "event"
 MEDIA_PLAYER_DOMAIN = "media_player"
 
 
-def _server_unique_id(entry: ConfigEntry) -> str:
+def _server_unique_id(entry: PlexExConfigEntry) -> str:
     """Return the unique ID of the server-wide event entity."""
     return f"{entry.entry_id}_playback_event"
 
 
-def _player_unique_id(entry: ConfigEntry, player: entity_registry.RegistryEntry) -> str:
+def _player_unique_id(entry: PlexExConfigEntry, player: entity_registry.RegistryEntry) -> str:
     """Return the unique ID of the event entity of one Plex media player."""
     return f"{entry.entry_id}_{player.unique_id}_playback_event"
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: PlexExConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the server-wide and the per-player playback event entities."""
@@ -102,7 +103,7 @@ async def async_setup_entry(
     async_sync_players()
 
 
-def _server_device_info(entry: ConfigEntry) -> DeviceInfo:
+def _server_device_info(entry: PlexExConfigEntry) -> DeviceInfo:
     """Describe the PlexEx device of a Plex server."""
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
@@ -121,7 +122,7 @@ class PlexPlaybackEvent(EventEntity):
     _attr_icon = "mdi:movie-play"
     _attr_event_types = list(PLAYBACK_EVENT_TYPES)
 
-    def __init__(self, entry: ConfigEntry) -> None:
+    def __init__(self, entry: PlexExConfigEntry) -> None:
         """Initialize the event entity."""
         self._entry_id = entry.entry_id
         self._attr_unique_id = _server_unique_id(entry)
@@ -159,7 +160,7 @@ class PlexPlayerPlaybackEvent(PlexPlaybackEvent):
     """Expose playback markers of one Plex media player."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, player: entity_registry.RegistryEntry
+        self, hass: HomeAssistant, entry: PlexExConfigEntry, player: entity_registry.RegistryEntry
     ) -> None:
         """Initialize the event entity of a Plex media player."""
         self._entry_id = entry.entry_id

@@ -4,7 +4,6 @@ from __future__ import annotations
 from datetime import timedelta
 import logging
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
@@ -13,7 +12,7 @@ from homeassistant.helpers.update_coordinator import (
 
 from .common import resolve_plex_connection
 from .const import DOMAIN
-from .models import PlexCapabilities
+from .models import PlexCapabilities, PlexExConfigEntry
 from .plex_client import get_capabilities
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,7 +28,7 @@ class PlexCapabilitiesCoordinator(
     def __init__(
             self,
             hass: HomeAssistant,
-            entry: ConfigEntry,
+            entry: PlexExConfigEntry,
     ) -> None:
         """Initialize the coordinator."""
         self._entry_id = entry.entry_id
@@ -58,7 +57,7 @@ class PlexCapabilitiesCoordinator(
 
 def create_coordinator(
         hass: HomeAssistant,
-        entry: ConfigEntry,
+        entry: PlexExConfigEntry,
 ) -> PlexCapabilitiesCoordinator:
     """Create a coordinator using the official Plex connection."""
     resolve_plex_connection(hass, entry.entry_id)

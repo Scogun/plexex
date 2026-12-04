@@ -431,6 +431,18 @@ The details come from the Plex library. They describe the first version of the i
 - **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
 - **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
 
+## Removing PlexEx
+
+PlexEx is removed like any other integration. Nothing has to be undone on the Plex server or in the official Plex integration.
+
+1. Open **Settings → Devices & services** and select **PlexEx**.
+2. Next to the entry of the Plex server, open the three-dot menu and select **Delete**. To remove PlexEx completely, repeat this for every server.
+3. To uninstall the integration itself, open **Settings → Marketplace**, open **PlexEx** and remove it there, then restart Home Assistant.
+
+Deleting an entry removes the entities PlexEx created for that server: the **Plex Pass** sensor, the **Playback event** entities, and the PlexEx device. The official Plex integration, its devices and its media players stay as they are. PlexEx keeps nothing on the Plex server; items already marked as watched or unwatched stay that way.
+
+Automations and scripts that use `plexex.*` actions or triggers, `plexex_*` events, or the **Playback event** entities stop working once PlexEx is removed, and have to be changed or deleted by hand.
+
 ## Technical notes
 
 - PlexAPI network calls run in Home Assistant's executor, not in the event loop.

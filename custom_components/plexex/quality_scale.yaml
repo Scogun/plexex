@@ -1,0 +1,33 @@
+rules:
+  # Bronze
+  action-setup: done
+  appropriate-polling:
+    status: done
+    comment: >-
+      Plex Pass status is polled hourly. Playback is not polled: it follows
+      the state updates of the media players of the official Plex integration.
+  brands: done
+  common-modules: done
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency:
+    status: done
+    comment: >-
+      The only dependency is PlexAPI, which is open source and published on
+      PyPI. It is not listed in the manifest, because the official Plex
+      integration, which PlexEx requires, installs it.
+  docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: PlexEx provides no conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers: done
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done

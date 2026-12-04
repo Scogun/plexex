@@ -151,7 +151,7 @@ async def test_stop_keeps_its_metadata_when_the_cache_let_go(
     stopped = async_capture_events(hass, STOPPED)
     await async_set_playback(hass, player.entity_id, 0)
 
-    entry.runtime_data._markers.clear()
+    entry.runtime_data.monitor._markers.clear()
     hass.states.async_set(player.entity_id, "idle")
     await hass.async_block_till_done()
 

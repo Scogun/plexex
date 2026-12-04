@@ -29,12 +29,39 @@ def plex_entry(hass):
     return entry
 
 @pytest.fixture
+def multiple_plex_entries(hass, plex_entry):
+    """Two servers set up in the official Plex integration."""
+    second_plex_entry = MockConfigEntry(
+        domain=PLEX_DOMAIN,
+        unique_id="second-plex-id",
+        title="Bedroom",
+        data={
+            "server": "Bedroom",
+            "server_config": {
+                "url": "http://plex-two:32400",
+                "token": "token-two",
+                "verify_ssl": True,
+            },
+        },
+    )
+    second_plex_entry.add_to_hass(hass)
+    return [plex_entry, second_plex_entry]
+
+@pytest.fixture
 def mock_setup_entry():
     """Skip the real setup of PlexEx entries, e.g. ones a config flow creates."""
     with patch(
         "custom_components.plexex.async_setup_entry", return_value=True
     ) as mock_setup:
         yield mock_setup
+
+@pytest.fixture
+def mock_check_connection():
+    """Answer the connection test of the config flow; succeeds by default."""
+    with patch(
+        "custom_components.plexex.config_flow.check_connection", return_value=None
+    ) as mock_check:
+        yield mock_check
 
 @pytest.fixture
 def fake_plex():

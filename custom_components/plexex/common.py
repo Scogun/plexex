@@ -4,10 +4,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .const import DOMAIN, PLEX_DOMAIN
-from .models import PlexConnection
+from .models import PlexConnection, PlexExConfigEntry
 
 def get_plex_entry(
-        hass: HomeAssistant, plexex_entry: ConfigEntry
+        hass: HomeAssistant, plexex_entry: PlexExConfigEntry
 ) -> ConfigEntry | None:
     """Return the official Plex entry a PlexEx entry is linked to, if any."""
     server_id = plexex_entry.unique_id
@@ -19,6 +19,24 @@ def get_plex_entry(
     if plex_entry is None or plex_entry.source == SOURCE_IGNORE:
         return None
     return plex_entry
+
+
+def plex_connection(plex_entry: ConfigEntry) -> PlexConnection:
+    """Return the connection settings stored in an official Plex entry."""
+    server_config = plex_entry.data.get("server_config") or {}
+    url = server_config.get("url")
+    token = server_config.get("token")
+    if not url:
+        raise HomeAssistantError(
+            "The selected official Plex entry has no URL in data.server_config."
+        )
+
+    return PlexConnection(
+        url=str(url),
+        token=str(token) if token is not None else None,
+        # The official integration treats a missing value as "verify".
+        verify_ssl=bool(server_config.get("verify_ssl", True)),
+    )
 
 
 def resolve_plex_connection(
@@ -61,17 +79,4 @@ def resolve_plex_connection(
             "this PlexEx entry and add it again."
         )
 
-    server_config = plex_entry.data.get("server_config") or {}
-    url = server_config.get("url")
-    token = server_config.get("token")
-    if not url:
-        raise HomeAssistantError(
-            "The selected official Plex entry has no URL in data.server_config."
-        )
-
-    return PlexConnection(
-        url=str(url),
-        token=str(token) if token is not None else None,
-        # The official integration treats a missing value as "verify".
-        verify_ssl=bool(server_config.get("verify_ssl", True)),
-    )
+    return plex_connection(plex_entry)

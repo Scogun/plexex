@@ -8,7 +8,7 @@ from homeassistant.helpers import config_validation as cv
 from .common import resolve_plex_connection
 from .const import (
     CONF_SERVER, DOMAIN, MARKER_KINDS, MARK_STATUSES, SEARCH_TYPES,
-    SERVICE_MARK, SERVICE_MARK_UNWATCHED, SERVICE_SEARCH,
+    SERVICE_MARK, SERVICE_SEARCH,
     SERVICE_SKIP_MARKER,
 )
 from .plex_client import mark, search
@@ -23,10 +23,6 @@ SEARCH_SCHEMA = probatio.Schema({
 MARK_SCHEMA = probatio.Schema({
     probatio.Required("rating_key"): cv.positive_int,
     probatio.Required("status"): probatio.In(MARK_STATUSES),
-    probatio.Optional(CONF_SERVER): cv.string,
-})
-MARK_UNWATCHED_SCHEMA = probatio.Schema({
-    probatio.Required("rating_key"): cv.positive_int,
     probatio.Optional(CONF_SERVER): cv.string,
 })
 SKIP_MARKER_SCHEMA = probatio.Schema({
@@ -54,11 +50,11 @@ def async_register_services(hass: HomeAssistant) -> None:
                 f"Plex {media_type} search failed ({type(err).__name__})."
             ) from err
 
-    async def handle_mark(call: ServiceCall, status: str | None = None) -> None:
+    async def handle_mark(call: ServiceCall) -> None:
         rating_key = call.data["rating_key"]
         if not rating_key:
             raise ServiceValidationError("The rating_key cannot be empty.")
-        status = status or call.data["status"]
+        status = call.data["status"]
         connection = resolve_plex_connection(hass, call.data.get(CONF_SERVER))
         try:
             await hass.async_add_executor_job(mark, connection, rating_key, status)
@@ -67,13 +63,6 @@ def async_register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError(
                 f"Could not mark Plex item as {status} ({type(err).__name__})."
             ) from err
-
-    async def handle_mark_unwatched(call: ServiceCall) -> None:
-        _LOGGER.warning(
-            "The plexex.mark_unwatched action is deprecated and will be removed in "
-            "PlexEx 0.11.0. Use plexex.mark with status 'unwatched' instead"
-        )
-        await handle_mark(call, "unwatched")
 
     async def handle_skip_marker(call: ServiceCall) -> None:
         entity_id = call.data["entity_id"]
@@ -84,7 +73,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 marker
                 for entry in hass.config_entries.async_loaded_entries(DOMAIN)
                 if (
-                    marker := entry.runtime_data.async_get_current_marker(
+                    marker := entry.runtime_data.monitor.async_get_current_marker(
                         entity_id, kinds
                     )
                 )
@@ -111,10 +100,6 @@ def async_register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, SERVICE_MARK, handle_mark, schema=MARK_SCHEMA,
-    )
-    hass.services.async_register(
-        DOMAIN, SERVICE_MARK_UNWATCHED, handle_mark_unwatched,
-        schema=MARK_UNWATCHED_SCHEMA,
     )
     hass.services.async_register(
         DOMAIN, SERVICE_SKIP_MARKER, handle_skip_marker,

@@ -6,8 +6,16 @@
         "description": "PlexEx reuses the connection configured in the official Plex integration.",
         "data": {
           "plex_entry_id": "Plex server"
+        },
+        "data_description": {
+          "plex_entry_id": "The server to add PlexEx to. The list shows the servers of the official Plex integration that PlexEx does not use yet."
         }
       }
+    },
+    "error": {
+      "cannot_connect": "PlexEx could not connect to this Plex server. Check that the server is running and reachable from Home Assistant.",
+      "invalid_auth": "The Plex server rejected the token stored by the official Plex integration. Re-authenticate the server there and try again.",
+      "unknown": "Unexpected error. Check the Home Assistant log for details."
     },
     "abort": {
       "no_plex_servers": "No configured official Plex servers were found.",

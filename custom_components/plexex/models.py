@@ -1,8 +1,29 @@
 """PlexEx data models."""
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+from homeassistant.config_entries import ConfigEntry
 
 from .const import MARKER_KIND_FINAL_CREDITS, MARKER_TYPE_CREDITS
+
+if TYPE_CHECKING:
+    from .coordinator import PlexCapabilitiesCoordinator
+    from .playback import PlexPlaybackMonitor
+
+
+@dataclass
+class PlexExData:
+    """What a loaded PlexEx config entry keeps while it runs."""
+
+    coordinator: PlexCapabilitiesCoordinator
+    # Also asked by actions what a player is playing.
+    monitor: PlexPlaybackMonitor
+
+
+type PlexExConfigEntry = ConfigEntry[PlexExData]
 
 
 @dataclass(frozen=True)

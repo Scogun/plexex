@@ -3,36 +3,33 @@
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
 from .coordinator import PlexCapabilitiesCoordinator
+from .entity import PlexExEntity
+from .models import PlexExConfigEntry
 
 
 async def async_setup_entry(
         hass: HomeAssistant,
-        entry: ConfigEntry,
+        entry: PlexExConfigEntry,
         async_add_entities,
 ) -> None:
     """Set up PlexEx binary sensors."""
-    coordinator: PlexCapabilitiesCoordinator = hass.data[DOMAIN][entry.entry_id]
-
     async_add_entities([
-        PlexPassBinarySensor(coordinator, entry),
+        PlexPassBinarySensor(entry.runtime_data.coordinator, entry),
     ])
 
 
 class PlexPassBinarySensor(
+    PlexExEntity,
     CoordinatorEntity[PlexCapabilitiesCoordinator],
     BinarySensorEntity,
 ):
     """Represent Plex Pass subscription status."""
 
-    _attr_has_entity_name = True
     _attr_name = "Plex Pass"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:account-check"
@@ -40,18 +37,13 @@ class PlexPassBinarySensor(
     def __init__(
             self,
             coordinator: PlexCapabilitiesCoordinator,
-            entry: ConfigEntry,
+            entry: PlexExConfigEntry,
     ) -> None:
         """Initialize the sensor."""
-        super().__init__(coordinator)
+        CoordinatorEntity.__init__(self, coordinator)
+        PlexExEntity.__init__(self, entry)
 
         self._attr_unique_id = f"{entry.entry_id}_plex_pass"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=entry.title,
-            manufacturer="Plex",
-            model="Plex Media Server",
-        )
 
     @property
     def is_on(self) -> bool | None:

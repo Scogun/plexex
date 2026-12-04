@@ -57,27 +57,6 @@ mark:
         config_entry:
           integration: plexex
 
-mark_unwatched:
-  name: Mark unwatched
-  description: Deprecated, will be removed in PlexEx 0.11.0. Use the Mark action with status set to unwatched instead.
-  fields:
-    rating_key:
-      name: Rating key
-      description: The ratingKey returned by plexex.search.
-      required: true
-      selector:
-        number:
-          min: 1
-          mode: box
-          step: 1
-    server:
-      name: Server
-      description: Select a PlexEx connection. Leave empty when only one is configured.
-      required: false
-      selector:
-        config_entry:
-          integration: plexex
-
 skip_marker:
   name: Skip marker
   description: Seek a Plex player to the end of the intro, credits, or commercial break it is playing right now.

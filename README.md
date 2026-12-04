@@ -4,7 +4,6 @@ PlexEx extends an existing Plex Media Server connection with automation actions 
 
 - `plexex.search` — search the library for movies, shows, seasons, or episodes by title or title fragment.
 - `plexex.mark` — mark a library item as watched or unwatched using its Plex `ratingKey`.
-- `plexex.mark_unwatched` — deprecated; use `plexex.mark` with `status: unwatched`.
 - `plexex.skip_marker` — seek a Plex player past the intro, credits, or commercial break it is playing.
 - A diagnostic binary sensor that reports whether the Plex account has an active Plex Pass subscription.
 - A **Playback event** event entity that reports when playback of a movie or an episode enters or leaves a Plex marker: intro, credits, final credits, or commercial. There is one entity for the whole server and one for each Plex player. Each event type is also fired as a Home Assistant event, for example `plexex_final_credits_started`.
@@ -109,18 +108,6 @@ data:
 
 Use the integer `ratingKey` returned by `plexex.search`.
 The supported statuses are `watched` and `unwatched`.
-
-### `plexex.mark_unwatched`
-
-> **Deprecated:** `plexex.mark_unwatched` will be removed in PlexEx 0.11.0. Use [`plexex.mark`](#plexexmark) with `status: unwatched` instead.
-
-Marks a Plex library item as unwatched.
-
-```yaml
-action: plexex.mark_unwatched
-data:
-  rating_key: 12345
-```
 
 ### Example: Search and mark all matching movies as unwatched
 
@@ -430,6 +417,18 @@ The details come from the Plex library. They describe the first version of the i
 - **Already playing at startup:** a playback that is running when PlexEx starts reports only its stop.
 - **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
 - **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
+
+## Removing PlexEx
+
+PlexEx is removed like any other integration. Nothing has to be undone on the Plex server or in the official Plex integration.
+
+1. Open **Settings → Devices & services** and select **PlexEx**.
+2. Next to the entry of the Plex server, open the three-dot menu and select **Delete**. To remove PlexEx completely, repeat this for every server.
+3. To uninstall the integration itself, open **Settings → Marketplace**, open **PlexEx** and remove it there, then restart Home Assistant.
+
+Deleting an entry removes the entities PlexEx created for that server: the **Plex Pass** sensor, the **Playback event** entities, and the PlexEx device. The official Plex integration, its devices and its media players stay as they are. PlexEx keeps nothing on the Plex server; items already marked as watched or unwatched stay that way.
+
+Automations and scripts that use `plexex.*` actions or triggers, `plexex_*` events, or the **Playback event** entities stop working once PlexEx is removed, and have to be changed or deleted by hand.
 
 ## Technical notes
 

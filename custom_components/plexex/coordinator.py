@@ -4,8 +4,8 @@ from __future__ import annotations
 from datetime import timedelta
 import logging
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import (
 
 from .common import resolve_plex_connection
 from .const import DOMAIN
-from .models import PlexCapabilities
+from .models import PlexCapabilities, PlexExConfigEntry
 from .plex_client import get_capabilities
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ class PlexCapabilitiesCoordinator(
     def __init__(
             self,
             hass: HomeAssistant,
-            entry: ConfigEntry,
+            entry: PlexExConfigEntry,
     ) -> None:
         """Initialize the coordinator."""
         self._entry_id = entry.entry_id
@@ -37,15 +37,24 @@ class PlexCapabilitiesCoordinator(
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=f"{DOMAIN}_{entry.entry_id}_capabilities",
             update_interval=UPDATE_INTERVAL,
         )
 
     async def _async_update_data(self) -> PlexCapabilities:
-        """Fetch Plex Pass status and account details."""
+        """Fetch Plex Pass status and account details.
+
+        The first fetch is also the connection test of the config entry: while
+        it fails, Home Assistant keeps retrying the setup.
+        """
         try:
             connection = resolve_plex_connection(self.hass, self._entry_id)
+        except HomeAssistantError as err:
+            # The linked server is missing from the official Plex integration.
+            raise UpdateFailed(str(err)) from err
 
+        try:
             return await self.hass.async_add_executor_job(
                 get_capabilities,
                 connection,
@@ -54,13 +63,3 @@ class PlexCapabilitiesCoordinator(
             raise UpdateFailed(
                 f"Could not retrieve Plex Pass status: {err}"
             ) from err
-
-
-def create_coordinator(
-        hass: HomeAssistant,
-        entry: ConfigEntry,
-) -> PlexCapabilitiesCoordinator:
-    """Create a coordinator using the official Plex connection."""
-    resolve_plex_connection(hass, entry.entry_id)
-
-    return PlexCapabilitiesCoordinator(hass, entry)

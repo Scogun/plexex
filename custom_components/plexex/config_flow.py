@@ -50,12 +50,12 @@ class PlexExConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             server_id = user_input[CONF_PLEX_ENTRY_ID]
+            await self.async_set_unique_id(server_id)
+            self._abort_if_unique_id_configured()
             plex_entry = plex_entries.get(server_id)
             if plex_entry is None:
                 return self.async_abort(reason="no_plex_servers")
 
-            await self.async_set_unique_id(server_id)
-            self._abort_if_unique_id_configured()
             # Only add a server PlexEx can talk to right now. On a failure the
             # form is shown again, to retry or to pick another server.
             try:

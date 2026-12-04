@@ -6,6 +6,9 @@
         "description": "PlexEx reuses the connection configured in the official Plex integration.",
         "data": {
           "plex_entry_id": "Plex server"
+        },
+        "data_description": {
+          "plex_entry_id": "The server to add PlexEx to. The list shows the servers of the official Plex integration that PlexEx does not use yet."
         }
       }
     },

@@ -5,11 +5,11 @@ from homeassistant.components.event import EventEntity
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry, entity_registry
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .common import get_plex_entry
-from .const import DOMAIN, EVENT_PREFIX, PLAYBACK_EVENT_TYPES
+from .const import EVENT_PREFIX, PLAYBACK_EVENT_TYPES
+from .entity import PlexExEntity
 from .models import PlexExConfigEntry
 
 EVENT_DOMAIN = "event"
@@ -103,20 +103,9 @@ async def async_setup_entry(
     async_sync_players()
 
 
-def _server_device_info(entry: PlexExConfigEntry) -> DeviceInfo:
-    """Describe the PlexEx device of a Plex server."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name=entry.title,
-        manufacturer="Plex",
-        model="Plex Media Server",
-    )
-
-
-class PlexPlaybackEvent(EventEntity):
+class PlexPlaybackEvent(PlexExEntity, EventEntity):
     """Expose playback markers of every player of a Plex server."""
 
-    _attr_has_entity_name = True
     _attr_name = "Playback event"
     _attr_translation_key = "playback_event"
     _attr_icon = "mdi:movie-play"
@@ -124,9 +113,8 @@ class PlexPlaybackEvent(EventEntity):
 
     def __init__(self, entry: PlexExConfigEntry) -> None:
         """Initialize the event entity."""
-        self._entry_id = entry.entry_id
+        super().__init__(entry)
         self._attr_unique_id = _server_unique_id(entry)
-        self._attr_device_info = _server_device_info(entry)
 
     async def async_added_to_hass(self) -> None:
         """Listen for playback marker events from this PlexEx server."""
@@ -163,7 +151,7 @@ class PlexPlayerPlaybackEvent(PlexPlaybackEvent):
         self, hass: HomeAssistant, entry: PlexExConfigEntry, player: entity_registry.RegistryEntry
     ) -> None:
         """Initialize the event entity of a Plex media player."""
-        self._entry_id = entry.entry_id
+        super().__init__(entry)
         # The registry ID survives a rename of the media player entity.
         self._player_id = player.id
         self._attr_unique_id = _player_unique_id(entry, player)
@@ -178,14 +166,15 @@ class PlexPlayerPlaybackEvent(PlexPlaybackEvent):
             and getattr(device, "entry_type", None)
             is not device_registry.DeviceEntryType.SERVICE
         ):
-            # Join the device the official Plex integration made for the player.
+            # Join the device the official Plex integration made for the
+            # player, in place of the PlexEx server device.
+            self._attr_device_info = None
             self.device_entry = device
         else:
             # Web and other transient players share one service device, so
             # keep them apart by name on the PlexEx server device instead.
             name = player.name or player.original_name or player.entity_id
             self._attr_name = f"{name} playback event"
-            self._attr_device_info = _server_device_info(entry)
 
     def _matches(self, event: Event) -> bool:
         """Return whether a playback event came from this media player."""

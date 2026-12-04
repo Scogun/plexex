@@ -21,6 +21,24 @@ def get_plex_entry(
     return plex_entry
 
 
+def plex_connection(plex_entry: ConfigEntry) -> PlexConnection:
+    """Return the connection settings stored in an official Plex entry."""
+    server_config = plex_entry.data.get("server_config") or {}
+    url = server_config.get("url")
+    token = server_config.get("token")
+    if not url:
+        raise HomeAssistantError(
+            "The selected official Plex entry has no URL in data.server_config."
+        )
+
+    return PlexConnection(
+        url=str(url),
+        token=str(token) if token is not None else None,
+        # The official integration treats a missing value as "verify".
+        verify_ssl=bool(server_config.get("verify_ssl", True)),
+    )
+
+
 def resolve_plex_connection(
         hass: HomeAssistant, plexex_entry_id: str | None
 ) -> PlexConnection:
@@ -61,17 +79,4 @@ def resolve_plex_connection(
             "this PlexEx entry and add it again."
         )
 
-    server_config = plex_entry.data.get("server_config") or {}
-    url = server_config.get("url")
-    token = server_config.get("token")
-    if not url:
-        raise HomeAssistantError(
-            "The selected official Plex entry has no URL in data.server_config."
-        )
-
-    return PlexConnection(
-        url=str(url),
-        token=str(token) if token is not None else None,
-        # The official integration treats a missing value as "verify".
-        verify_ssl=bool(server_config.get("verify_ssl", True)),
-    )
+    return plex_connection(plex_entry)

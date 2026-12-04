@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 from homeassistant.helpers.json import json_dumps
-from plexapi.exceptions import PlexApiException
+from plexapi.exceptions import PlexApiException, Unauthorized
 from requests import RequestException
 
 from custom_components.plexex import plex_client
@@ -87,6 +87,35 @@ def test_connect_does_not_create_session_for_http(monkeypatch):
     plex_client._connect(connection)
 
     assert calls == [(connection.url, None, None)]
+
+
+def test_check_connection_connects_to_the_server(monkeypatch, connection):
+    connected = []
+    monkeypatch.setattr(plex_client, "_connect", connected.append)
+
+    plex_client.check_connection(connection)
+
+    assert connected == [connection]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (RequestException("connection refused"), plex_client.CannotConnect),
+        (PlexApiException("bad request"), plex_client.CannotConnect),
+        (Unauthorized("401 unauthorized"), plex_client.InvalidAuth),
+    ],
+)
+def test_check_connection_tells_a_rejected_token_from_an_unreachable_server(
+    monkeypatch, connection, error, expected
+):
+    def fail(_):
+        raise error
+
+    monkeypatch.setattr(plex_client, "_connect", fail)
+
+    with pytest.raises(expected):
+        plex_client.check_connection(connection)
 
 
 def test_get_capabilities_returns_account_and_server_details(

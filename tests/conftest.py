@@ -37,6 +37,14 @@ def mock_setup_entry():
         yield mock_setup
 
 @pytest.fixture
+def mock_check_connection():
+    """Answer the connection test of the config flow; succeeds by default."""
+    with patch(
+        "custom_components.plexex.config_flow.check_connection", return_value=None
+    ) as mock_check:
+        yield mock_check
+
+@pytest.fixture
 def fake_plex():
     """Answer the Plex calls of a PlexEx entry that is set up for real."""
     plex = FakePlex()

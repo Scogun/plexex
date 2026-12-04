@@ -2,7 +2,7 @@
 import logging
 import re
 from typing import Any
-from plexapi.exceptions import PlexApiException
+from plexapi.exceptions import PlexApiException, Unauthorized
 from plexapi.myplex import MyPlexAccount
 from plexapi.server import PlexServer
 from requests import RequestException, Session
@@ -31,6 +31,24 @@ def _connect(connection: PlexConnection) -> PlexServer:
         session = Session()
         session.verify = False
     return PlexServer(connection.url, connection.token, session)
+
+
+class CannotConnect(Exception):
+    """The Plex server could not be reached."""
+
+
+class InvalidAuth(Exception):
+    """The Plex server rejected the token."""
+
+
+def check_connection(connection: PlexConnection) -> None:
+    """Test that the Plex server answers and accepts the token."""
+    try:
+        _connect(connection)
+    except Unauthorized as err:
+        raise InvalidAuth(str(err)) from err
+    except (PlexApiException, RequestException) as err:
+        raise CannotConnect(str(err)) from err
 
 
 def get_capabilities(connection: PlexConnection) -> PlexCapabilities:

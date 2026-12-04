@@ -66,24 +66,6 @@ async def test_sensor_is_a_diagnostic_entity_of_the_server_device(
     assert sensor.device_id == server_event.device_id
 
 
-async def test_sensor_is_unavailable_until_plex_can_be_read(
-    hass, freezer, plex_entry, fake_plex
-):
-    """A Plex server that is down must not keep PlexEx from being set up."""
-    fake_plex.error = ConnectionError("Plex is down")
-
-    plexex_entry = await async_setup_plexex(hass, plex_entry)
-
-    state = _plex_pass_state(hass, plexex_entry)
-    assert state.state == "unavailable"
-    assert "username" not in state.attributes
-
-    fake_plex.error = None
-    await _async_wait_for_hourly_refresh(hass, freezer)
-
-    assert _plex_pass_state(hass, plexex_entry).state == "on"
-
-
 async def test_sensor_becomes_unavailable_when_plex_stops_answering(
     hass, freezer, plex_entry, fake_plex
 ):

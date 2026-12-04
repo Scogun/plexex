@@ -1,8 +1,11 @@
+from datetime import timedelta
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_capture_events,
+    async_fire_time_changed,
 )
 
 from custom_components.plexex.const import DOMAIN
@@ -47,6 +50,32 @@ async def test_setup_is_retried_while_the_plex_entry_is_missing(hass, fake_plex)
     await hass.async_block_till_done()
 
     assert plexex_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_setup_is_retried_until_plex_can_be_reached(
+    hass, freezer, plex_entry, fake_plex
+):
+    """PlexEx is not set up against a Plex server it cannot talk to."""
+    fake_plex.error = ConnectionError("Plex is down")
+    plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id=plex_entry.unique_id)
+    plexex_entry.add_to_hass(hass)
+
+    assert not await hass.config_entries.async_setup(plexex_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert plexex_entry.state is ConfigEntryState.SETUP_RETRY
+    assert not hass.states.async_entity_ids("binary_sensor")
+    assert not hass.states.async_entity_ids("event")
+
+    fake_plex.error = None
+    freezer.tick(timedelta(minutes=2))
+    async_fire_time_changed(hass)
+    # The retry runs in the background.
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert plexex_entry.state is ConfigEntryState.LOADED
+    assert isinstance(plexex_entry.runtime_data.monitor, PlexPlaybackMonitor)
+    assert len(hass.states.async_entity_ids("binary_sensor")) == 1
 
 
 async def test_playback_is_monitored_until_the_entry_is_unloaded(

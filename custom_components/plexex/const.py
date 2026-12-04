@@ -5,7 +5,6 @@ CONF_PLEX_ENTRY_ID = "plex_entry_id"
 CONF_SERVER = "server"
 SERVICE_SEARCH = "search"
 SERVICE_MARK = "mark"
-SERVICE_MARK_UNWATCHED = "mark_unwatched"
 SERVICE_SKIP_MARKER = "skip_marker"
 
 # Library item types plexex.search can look for.

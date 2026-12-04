@@ -14,7 +14,6 @@ from custom_components.plexex.const import (
     DOMAIN,
     SEARCH_TYPES,
     SERVICE_MARK,
-    SERVICE_MARK_UNWATCHED,
     SERVICE_SEARCH,
     SERVICE_SKIP_MARKER,
 )
@@ -273,33 +272,6 @@ async def test_skip_marker_without_markers_looks_for_any_marker(
         )
 
     get_current_marker.assert_called_once_with("media_player.living_room", [])
-
-
-async def test_mark_unwatched_is_deprecated_but_still_marks_unwatched(
-    hass, plex_calls, caplog
-):
-    await hass.services.async_call(
-        DOMAIN, SERVICE_MARK_UNWATCHED, {"rating_key": 1234}, blocking=True
-    )
-
-    plex_calls.assert_awaited_once()
-    assert plex_calls.await_args.args[0] is services_module.mark
-    assert plex_calls.await_args.args[2:] == (1234, "unwatched")
-    assert "plexex.mark_unwatched action is deprecated" in caplog.text
-    assert "0.11.0" in caplog.text
-    assert "plexex.mark with status 'unwatched'" in caplog.text
-
-
-async def test_mark_unwatched_does_not_take_a_status(hass, plex_calls):
-    with pytest.raises(probatio.Invalid):
-        await hass.services.async_call(
-            DOMAIN,
-            SERVICE_MARK_UNWATCHED,
-            {"rating_key": 1234, "status": "watched"},
-            blocking=True,
-        )
-
-    plex_calls.assert_not_awaited()
 
 
 async def test_skip_marker_finds_the_marker_a_player_is_really_in(

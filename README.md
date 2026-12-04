@@ -4,7 +4,6 @@ PlexEx extends an existing Plex Media Server connection with automation actions 
 
 - `plexex.search` — search the library for movies, shows, seasons, or episodes by title or title fragment.
 - `plexex.mark` — mark a library item as watched or unwatched using its Plex `ratingKey`.
-- `plexex.mark_unwatched` — deprecated; use `plexex.mark` with `status: unwatched`.
 - `plexex.skip_marker` — seek a Plex player past the intro, credits, or commercial break it is playing.
 - A diagnostic binary sensor that reports whether the Plex account has an active Plex Pass subscription.
 - A **Playback event** event entity that reports when playback of a movie or an episode enters or leaves a Plex marker: intro, credits, final credits, or commercial. There is one entity for the whole server and one for each Plex player. Each event type is also fired as a Home Assistant event, for example `plexex_final_credits_started`.
@@ -109,18 +108,6 @@ data:
 
 Use the integer `ratingKey` returned by `plexex.search`.
 The supported statuses are `watched` and `unwatched`.
-
-### `plexex.mark_unwatched`
-
-> **Deprecated:** `plexex.mark_unwatched` will be removed in PlexEx 0.11.0. Use [`plexex.mark`](#plexexmark) with `status: unwatched` instead.
-
-Marks a Plex library item as unwatched.
-
-```yaml
-action: plexex.mark_unwatched
-data:
-  rating_key: 12345
-```
 
 ### Example: Search and mark all matching movies as unwatched
 

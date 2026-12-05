@@ -1,8 +1,10 @@
 """Synchronous PlexAPI operations."""
 import logging
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
-from plexapi.exceptions import PlexApiException, Unauthorized
+from plexapi.exceptions import NotFound, PlexApiException, Unauthorized
 from plexapi.myplex import MyPlexAccount
 from plexapi.server import PlexServer
 from requests import RequestException, Session
@@ -33,22 +35,37 @@ def _connect(connection: PlexConnection) -> PlexServer:
     return PlexServer(connection.url, connection.token, session)
 
 
-class CannotConnect(Exception):
-    """The Plex server could not be reached."""
+class PlexError(Exception):
+    """A request to the Plex server failed."""
 
 
-class InvalidAuth(Exception):
+class CannotConnect(PlexError):
+    """The Plex server could not be reached, or it answered with an error."""
+
+
+class InvalidAuth(PlexError):
     """The Plex server rejected the token."""
 
 
-def check_connection(connection: PlexConnection) -> None:
-    """Test that the Plex server answers and accepts the token."""
+class ItemNotFound(PlexError):
+    """The Plex library has no item with the given rating key."""
+
+
+@contextmanager
+def _plex_errors() -> Iterator[None]:
+    """Raise the failures of PlexAPI as the errors of this module."""
     try:
-        _connect(connection)
+        yield
     except Unauthorized as err:
         raise InvalidAuth(str(err)) from err
     except (PlexApiException, RequestException) as err:
         raise CannotConnect(str(err)) from err
+
+
+@_plex_errors()
+def check_connection(connection: PlexConnection) -> None:
+    """Test that the Plex server answers and accepts the token."""
+    _connect(connection)
 
 
 def get_capabilities(connection: PlexConnection) -> PlexCapabilities:
@@ -81,6 +98,7 @@ def get_capabilities(connection: PlexConnection) -> PlexCapabilities:
         subscription_features=tuple(str(item) for item in features),
     )
 
+@_plex_errors()
 def search(connection: PlexConnection, media_type: str, title: str) -> dict[str, Any]:
     """Search the Plex library for media of one type by title."""
     plex = _connect(connection)
@@ -107,11 +125,16 @@ def search(connection: PlexConnection, media_type: str, title: str) -> dict[str,
         media.append(found)
     return {"media": media}
 
+@_plex_errors()
 def mark(connection: PlexConnection, rating_key: int, status: str) -> None:
     """Mark a Plex library item as watched or unwatched."""
     plex = _connect(connection)
     method = {"watched": "markWatched", "unwatched": "markUnwatched"}[status]
-    getattr(plex.fetchItem(rating_key), method)()
+    try:
+        item = plex.fetchItem(rating_key)
+    except NotFound as err:
+        raise ItemNotFound(str(err)) from err
+    getattr(item, method)()
 
 # Layouts Plex names in words; the others start with their channel numbers.
 _NAMED_LAYOUTS = {

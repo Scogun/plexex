@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 from homeassistant.helpers.json import json_dumps
-from plexapi.exceptions import PlexApiException, Unauthorized
+from plexapi.exceptions import NotFound, PlexApiException, Unauthorized
 from requests import RequestException
 
 from custom_components.plexex import plex_client
@@ -98,14 +98,14 @@ def test_check_connection_connects_to_the_server(monkeypatch, connection):
     assert connected == [connection]
 
 
-@pytest.mark.parametrize(
-    ("error", "expected"),
-    [
-        (RequestException("connection refused"), plex_client.CannotConnect),
-        (PlexApiException("bad request"), plex_client.CannotConnect),
-        (Unauthorized("401 unauthorized"), plex_client.InvalidAuth),
-    ],
-)
+PLEX_FAILURES = [
+    (RequestException("connection refused"), plex_client.CannotConnect),
+    (PlexApiException("bad request"), plex_client.CannotConnect),
+    (Unauthorized("401 unauthorized"), plex_client.InvalidAuth),
+]
+
+
+@pytest.mark.parametrize(("error", "expected"), PLEX_FAILURES)
 def test_check_connection_tells_a_rejected_token_from_an_unreachable_server(
     monkeypatch, connection, error, expected
 ):
@@ -289,6 +289,36 @@ def test_mark_watched_fetches_and_updates_item(monkeypatch, connection):
 
     assert plex_client.mark(connection, 456, "watched") is None
     assert calls == [456, "marked"]
+
+
+def test_mark_tells_an_unknown_rating_key_from_a_plex_failure(
+    monkeypatch, connection
+):
+    def fetch_item(rating_key):
+        raise NotFound("(404) not_found")
+
+    plex = SimpleNamespace(fetchItem=fetch_item)
+    monkeypatch.setattr(plex_client, "_connect", lambda _: plex)
+
+    with pytest.raises(plex_client.ItemNotFound):
+        plex_client.mark(connection, 456, "watched")
+
+
+@pytest.mark.parametrize("call", [
+    lambda connection: plex_client.search(connection, "movie", "Arrival"),
+    lambda connection: plex_client.mark(connection, 456, "watched"),
+])
+@pytest.mark.parametrize(("error", "expected"), PLEX_FAILURES)
+def test_actions_raise_plex_failures_as_client_errors(
+    monkeypatch, connection, call, error, expected
+):
+    def fail(_):
+        raise error
+
+    monkeypatch.setattr(plex_client, "_connect", fail)
+
+    with pytest.raises(expected):
+        call(connection)
 
 
 @pytest.mark.parametrize("unsupported_type", ["show", "season", "artist"])

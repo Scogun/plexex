@@ -12,6 +12,8 @@ from .const import EVENT_PREFIX, PLAYBACK_EVENT_TYPES
 from .entity import PlexExEntity
 from .models import PlexExConfigEntry
 
+PARALLEL_UPDATES = 0
+
 EVENT_DOMAIN = "event"
 MEDIA_PLAYER_DOMAIN = "media_player"
 

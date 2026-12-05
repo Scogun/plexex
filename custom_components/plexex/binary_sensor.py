@@ -11,6 +11,8 @@ from .coordinator import PlexCapabilitiesCoordinator
 from .entity import PlexExEntity
 from .models import PlexExConfigEntry
 
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
         hass: HomeAssistant,

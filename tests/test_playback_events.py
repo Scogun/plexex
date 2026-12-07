@@ -1,9 +1,12 @@
 """Tests for the events of a player starting or stopping a movie or an episode."""
 from dataclasses import asdict
 from datetime import timedelta
+import logging
 
 import pytest
 from pytest_homeassistant_custom_component.common import async_capture_events
+
+from custom_components.plexex.plex_client import CannotConnect
 
 from tests.common import (
     DETAILS,
@@ -131,7 +134,7 @@ async def test_start_waits_until_plex_can_be_read(
 ):
     await async_setup_plexex(hass, plex_entry)
     started = async_capture_events(hass, STARTED)
-    fake_plex.error = ConnectionError("Plex is down")
+    fake_plex.error = CannotConnect("Plex is down")
 
     await async_set_playback(hass, player.entity_id, 0)
     assert not started
@@ -142,6 +145,31 @@ async def test_start_waits_until_plex_can_be_read(
 
     assert len(started) == 1
     assert started[0].data["view_offset"] == 61_000
+
+
+async def test_plex_not_answering_is_logged_once_and_so_is_its_return(
+    hass, freezer, plex_entry, fake_plex, player, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    await async_setup_plexex(hass, plex_entry)
+
+    fake_plex.error = CannotConnect("secret-token in the message")
+    for position in (0, 61, 122):
+        await async_set_playback(hass, player.entity_id, position)
+        freezer.tick(timedelta(seconds=61))
+
+    assert caplog.text.count("Markers cannot be read from") == 1
+    # The reason is logged in PlexEx's own words, never as the error text.
+    assert "PlexEx (Test Plex Server): the Plex server could not be" in caplog.text
+    assert "secret-token" not in caplog.text
+    assert "Markers can be read from" not in caplog.text
+
+    fake_plex.error = None
+    await async_set_playback(hass, player.entity_id, 183)
+    await async_set_playback(hass, player.entity_id, 0, rating_key=456)
+
+    assert caplog.text.count("Markers cannot be read from") == 1
+    assert caplog.text.count("Markers can be read from") == 1
 
 
 async def test_stop_keeps_its_metadata_when_the_cache_let_go(

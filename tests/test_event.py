@@ -1,7 +1,9 @@
 """Tests for the server-wide and the per-player playback event entities."""
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.plexex import event as event_platform
 from custom_components.plexex.const import DOMAIN, EVENT_PREFIX
 
 from tests.common import add_plex_player, async_setup_plexex
@@ -55,15 +57,19 @@ async def test_server_entity_reports_playback_start_and_stop(
 
 
 async def test_events_of_another_server_are_ignored(hass, plex_entry, fake_plex):
+    player = add_plex_player(hass, plex_entry, "living_room")
     plexex_entry = await async_setup_plexex(hass, plex_entry)
 
     hass.bus.async_fire(
         f"{EVENT_PREFIX}intro_started",
-        {"server": "another-plexex-entry", "player_id": "media_player.anything"},
+        {"server": "another-plexex-entry", "player_id": player.entity_id},
     )
     await hass.async_block_till_done()
 
     assert hass.states.get(_event_entity_id(hass, plexex_entry)).state == "unknown"
+    # Not even when the other server names a player of this one.
+    player_entity_id = _event_entity_id(hass, plexex_entry, player)
+    assert hass.states.get(player_entity_id).state == "unknown"
 
 
 async def test_player_entity_joins_the_device_of_its_player(
@@ -134,6 +140,57 @@ async def test_player_entity_is_created_and_removed_with_its_player(
     assert hass.states.get(entity_id) is None
     # The server-wide entity stays.
     assert _event_entity_id(hass, plexex_entry) is not None
+
+
+async def test_entities_are_unavailable_while_the_plex_entry_is_not_loaded(
+    hass, plex_entry, fake_plex
+):
+    """No playback event can arrive without the official Plex integration."""
+    player = add_plex_player(hass, plex_entry, "living_room")
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+    server_entity_id = _event_entity_id(hass, plexex_entry)
+    player_entity_id = _event_entity_id(hass, plexex_entry, player)
+    await _fire(hass, plexex_entry, "intro_started", player.entity_id)
+    last_event = hass.states.get(server_entity_id).state
+    assert hass.states.get(player_entity_id).state == last_event
+
+    assert await hass.config_entries.async_unload(plex_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get(server_entity_id).state == "unavailable"
+    assert hass.states.get(player_entity_id).state == "unavailable"
+
+    assert await hass.config_entries.async_setup(plex_entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Back, and still showing the last event.
+    assert hass.states.get(server_entity_id).state == last_event
+    assert hass.states.get(player_entity_id).state == last_event
+
+
+async def test_entities_are_unavailable_once_the_plex_entry_is_removed(
+    hass, plex_entry, fake_plex
+):
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+    entity_id = _event_entity_id(hass, plexex_entry)
+
+    assert await hass.config_entries.async_remove(plex_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get(entity_id).state == "unavailable"
+
+
+async def test_server_entity_is_unavailable_without_a_plex_entry(hass):
+    """Setup tests the connection first, so it takes a race to get here."""
+    plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id="removed-plex-id")
+    plexex_entry.add_to_hass(hass)
+    added = []
+
+    await event_platform.async_setup_entry(hass, plexex_entry, added.extend)
+
+    [entity] = added
+    entity.hass = hass
+    assert not entity.available
 
 
 async def test_player_entity_follows_a_renamed_player(hass, plex_entry, fake_plex):

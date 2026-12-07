@@ -18,6 +18,11 @@ from custom_components.plexex.const import (
     SERVICE_SKIP_MARKER,
 )
 from custom_components.plexex.models import Marker, PlexConnection
+from custom_components.plexex.plex_client import (
+    CannotConnect,
+    InvalidAuth,
+    ItemNotFound,
+)
 
 from tests.common import (
     add_plex_player,
@@ -205,10 +210,19 @@ async def test_search_service_rejects_blank_title(hass, plex_calls):
     plex_calls.assert_not_awaited()
 
 
-async def test_search_service_reports_plex_failure(hass, plex_calls, caplog):
-    plex_calls.side_effect = ConnectionError("secret-token in the message")
+PLEX_FAILURES = [
+    (CannotConnect("secret-token in the message"), "could not be reached"),
+    (InvalidAuth("secret-token in the message"), "rejected the token"),
+]
 
-    with pytest.raises(HomeAssistantError, match="Plex movie search failed") as error:
+
+@pytest.mark.parametrize(("error", "reason"), PLEX_FAILURES)
+async def test_search_service_reports_why_plex_failed(
+    hass, plex_calls, caplog, error, reason
+):
+    plex_calls.side_effect = error
+
+    with pytest.raises(HomeAssistantError, match="Plex movie search failed") as raised:
         await hass.services.async_call(
             DOMAIN,
             SERVICE_SEARCH,
@@ -217,10 +231,24 @@ async def test_search_service_reports_plex_failure(hass, plex_calls, caplog):
             return_response=True,
         )
 
-    # Only the kind of the error is reported, never its text.
-    assert "ConnectionError" in str(error.value)
-    assert "secret-token" not in str(error.value)
+    # The reason is reported in PlexEx's own words, never as the error text.
+    assert not isinstance(raised.value, ServiceValidationError)
+    assert reason in str(raised.value)
+    assert "secret-token" not in str(raised.value)
     assert "secret-token" not in caplog.text
+
+
+async def test_search_service_does_not_blame_plex_for_other_errors(hass, plex_calls):
+    plex_calls.side_effect = KeyError("a bug, not a Plex failure")
+
+    with pytest.raises(KeyError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SEARCH,
+            {"type": "movie", "title": "Arrival"},
+            blocking=True,
+            return_response=True,
+        )
 
 
 async def test_mark_service_rejects_missing_rating_key(hass, plex_calls):
@@ -235,12 +263,45 @@ async def test_mark_service_rejects_missing_rating_key(hass, plex_calls):
     plex_calls.assert_not_awaited()
 
 
-async def test_mark_service_reports_plex_failure(hass, plex_calls):
-    plex_calls.side_effect = ConnectionError("Plex is down")
+@pytest.mark.parametrize(("error", "reason"), PLEX_FAILURES)
+async def test_mark_service_reports_why_plex_failed(hass, plex_calls, error, reason):
+    plex_calls.side_effect = error
 
     with pytest.raises(
         HomeAssistantError, match="Could not mark Plex item as watched"
-    ):
+    ) as raised:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_MARK,
+            {"rating_key": 1234, "status": "watched"},
+            blocking=True,
+        )
+
+    assert not isinstance(raised.value, ServiceValidationError)
+    assert reason in str(raised.value)
+    assert "secret-token" not in str(raised.value)
+
+
+async def test_mark_service_rejects_a_rating_key_plex_does_not_know(hass, plex_calls):
+    plex_calls.side_effect = ItemNotFound("secret-token in the message")
+
+    with pytest.raises(
+        ServiceValidationError, match="no item with the rating key 1234"
+    ) as raised:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_MARK,
+            {"rating_key": 1234, "status": "watched"},
+            blocking=True,
+        )
+
+    assert "secret-token" not in str(raised.value)
+
+
+async def test_mark_service_does_not_blame_plex_for_other_errors(hass, plex_calls):
+    plex_calls.side_effect = KeyError("a bug, not a Plex failure")
+
+    with pytest.raises(KeyError):
         await hass.services.async_call(
             DOMAIN,
             SERVICE_MARK,

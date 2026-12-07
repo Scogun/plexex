@@ -1,5 +1,4 @@
 """PlexEx service actions."""
-import logging
 from typing import Any
 import probatio
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
@@ -11,9 +10,7 @@ from .const import (
     SERVICE_MARK, SERVICE_SEARCH,
     SERVICE_SKIP_MARKER,
 )
-from .plex_client import mark, search
-
-_LOGGER = logging.getLogger(__name__)
+from .plex_client import ItemNotFound, PlexError, mark, search
 
 SEARCH_SCHEMA = probatio.Schema({
     probatio.Required("type"): probatio.In(SEARCH_TYPES),
@@ -44,10 +41,9 @@ def async_register_services(hass: HomeAssistant) -> None:
             return await hass.async_add_executor_job(
                 search, connection, media_type, title
             )
-        except Exception as err:
-            _LOGGER.error("PlexEx %s search failed (%s)", media_type, type(err).__name__)
+        except PlexError as err:
             raise HomeAssistantError(
-                f"Plex {media_type} search failed ({type(err).__name__})."
+                f"Plex {media_type} search failed: {err.reason}."
             ) from err
 
     async def handle_mark(call: ServiceCall) -> None:
@@ -58,10 +54,13 @@ def async_register_services(hass: HomeAssistant) -> None:
         connection = resolve_plex_connection(hass, call.data.get(CONF_SERVER))
         try:
             await hass.async_add_executor_job(mark, connection, rating_key, status)
-        except Exception as err:
-            _LOGGER.error("PlexEx mark %s failed (%s)", status, type(err).__name__)
+        except ItemNotFound as err:
+            raise ServiceValidationError(
+                f"The Plex library has no item with the rating key {rating_key}."
+            ) from err
+        except PlexError as err:
             raise HomeAssistantError(
-                f"Could not mark Plex item as {status} ({type(err).__name__})."
+                f"Could not mark Plex item as {status}: {err.reason}."
             ) from err
 
     async def handle_skip_marker(call: ServiceCall) -> None:

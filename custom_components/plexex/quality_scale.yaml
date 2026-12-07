@@ -31,3 +31,26 @@ rules:
   test-before-configure: done
   test-before-setup: done
   unique-config-entry: done
+
+  # Silver
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: exempt
+    comment: PlexEx has no options flow.
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: done
+    comment: >-
+      The Plex Pass sensor is unavailable while its poll fails. The playback
+      event entities are unavailable while the entry of the server in the
+      official Plex integration is not loaded.
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: >-
+      PlexEx stores no credentials. It uses the token of the official Plex
+      integration, which has its own reauthentication flow.
+  test-coverage: done

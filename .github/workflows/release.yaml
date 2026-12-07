@@ -23,12 +23,36 @@ jobs:
 
     permissions:
       contents: write
+      copilot-requests: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Install Copilot CLI
+        run: npm install --global @github/copilot
+
+      - name: Generate release notes with Copilot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validation.outputs.version }}
+        run: |
+          if PREVIOUS_TAG="$(git describe --tags --abbrev=0 "$GITHUB_SHA" 2>/dev/null)"; then
+            CHANGE_SCOPE="commits from $PREVIOUS_TAG to $GITHUB_SHA"
+          else
+            CHANGE_SCOPE="all commits reachable from $GITHUB_SHA; this is the first release"
+          fi
+
+          copilot -p "Review the git history and code changes for $CHANGE_SCOPE for release $VERSION. Write concise, user-facing release notes in Markdown. Mention notable features, fixes, and breaking changes when present. Do not invent changes or include internal implementation details. Output only the release notes." \
+            --silent \
+            --allow-tool='shell(git:*)' > release-notes.md
+
+          if [[ ! -s release-notes.md ]]; then
+            echo "::error::Copilot did not generate release notes."
+            exit 1
+          fi
 
       - name: Create GitHub Release
         env:
@@ -38,4 +62,4 @@ jobs:
           gh release create "$VERSION" \
             --target "$GITHUB_SHA" \
             --title "$VERSION" \
-            --generate-notes
+            --notes-file release-notes.md

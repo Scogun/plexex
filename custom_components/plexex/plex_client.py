@@ -1,8 +1,10 @@
 """Synchronous PlexAPI operations."""
 import logging
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
-from plexapi.exceptions import PlexApiException, Unauthorized
+from plexapi.exceptions import NotFound, PlexApiException, Unauthorized
 from plexapi.myplex import MyPlexAccount
 from plexapi.server import PlexServer
 from requests import RequestException, Session
@@ -33,24 +35,64 @@ def _connect(connection: PlexConnection) -> PlexServer:
     return PlexServer(connection.url, connection.token, session)
 
 
-class CannotConnect(Exception):
-    """The Plex server could not be reached."""
+class PlexError(Exception):
+    """A request to the Plex server failed.
+
+    ``reason`` says why, in words that can be shown and logged. The text of
+    the error itself cannot: it can hold the address and the token of the
+    Plex server.
+    """
+
+    reason: str
 
 
-class InvalidAuth(Exception):
+class CannotConnect(PlexError):
+    """The Plex server could not be reached, or it answered with an error."""
+
+    reason = "the Plex server could not be reached or answered with an error"
+
+
+class InvalidAuth(PlexError):
     """The Plex server rejected the token."""
 
+    reason = (
+        "the Plex server rejected the token stored by the official Plex "
+        "integration"
+    )
 
-def check_connection(connection: PlexConnection) -> None:
-    """Test that the Plex server answers and accepts the token."""
+
+class ItemNotFound(PlexError):
+    """The Plex library has no item with the given rating key."""
+
+    reason = "the Plex library has no item with this rating key"
+
+
+@contextmanager
+def _plex_errors() -> Iterator[None]:
+    """Raise the failures of PlexAPI as the errors of this module."""
     try:
-        _connect(connection)
+        yield
     except Unauthorized as err:
         raise InvalidAuth(str(err)) from err
     except (PlexApiException, RequestException) as err:
         raise CannotConnect(str(err)) from err
 
 
+def _fetch_item(plex: PlexServer, rating_key: int) -> Any:
+    """Fetch a library item, telling a missing item from a Plex failure."""
+    try:
+        return plex.fetchItem(rating_key)
+    except NotFound as err:
+        raise ItemNotFound(str(err)) from err
+
+
+@_plex_errors()
+def check_connection(connection: PlexConnection) -> None:
+    """Test that the Plex server answers and accepts the token."""
+    _connect(connection)
+
+
+@_plex_errors()
 def get_capabilities(connection: PlexConnection) -> PlexCapabilities:
     """Retrieve Plex Pass status from the server and details from plex.tv."""
     plex = _connect(connection)
@@ -81,6 +123,7 @@ def get_capabilities(connection: PlexConnection) -> PlexCapabilities:
         subscription_features=tuple(str(item) for item in features),
     )
 
+@_plex_errors()
 def search(connection: PlexConnection, media_type: str, title: str) -> dict[str, Any]:
     """Search the Plex library for media of one type by title."""
     plex = _connect(connection)
@@ -107,11 +150,12 @@ def search(connection: PlexConnection, media_type: str, title: str) -> dict[str,
         media.append(found)
     return {"media": media}
 
+@_plex_errors()
 def mark(connection: PlexConnection, rating_key: int, status: str) -> None:
     """Mark a Plex library item as watched or unwatched."""
     plex = _connect(connection)
     method = {"watched": "markWatched", "unwatched": "markUnwatched"}[status]
-    getattr(plex.fetchItem(rating_key), method)()
+    getattr(_fetch_item(plex, rating_key), method)()
 
 # Layouts Plex names in words; the others start with their channel numbers.
 _NAMED_LAYOUTS = {
@@ -172,10 +216,11 @@ def _media_details(item: Any) -> MediaDetails:
     )
 
 
+@_plex_errors()
 def get_markers(connection: PlexConnection, rating_key: int) -> MediaMarkers | None:
     """Fetch the markers of a movie or an episode with cacheable metadata."""
     plex = _connect(connection)
-    item = plex.fetchItem(rating_key)
+    item = _fetch_item(plex, rating_key)
     if item.type not in ("movie", "episode"):
         return None
     item.reload(includeMarkers=True)

@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 from homeassistant.core import State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -23,6 +25,7 @@ from custom_components.plexex.playback import (
     async_listen_marker,
 )
 from custom_components.plexex import playback as playback_module
+from custom_components.plexex.plex_client import CannotConnect, ItemNotFound
 
 
 @pytest.fixture
@@ -244,6 +247,20 @@ async def test_update_player_records_playback_and_metadata(monitor, monkeypatch)
     check_positions.assert_called_once()
 
 
+async def test_update_player_dates_a_position_without_a_timestamp_as_now(
+    monitor, monkeypatch
+):
+    now = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    monkeypatch.setattr(playback_module.dt_util, "utcnow", lambda: now)
+    monkeypatch.setattr(monitor, "_async_load_markers", AsyncMock())
+    monkeypatch.setattr(monitor, "_async_check_positions", Mock())
+    state = _player_state("playing", media_position_updated_at=None)
+
+    await monitor._async_update_player("media_player.living_room", state)
+
+    assert monitor._playbacks["media_player.living_room"].updated_at == now
+
+
 @pytest.mark.parametrize("state", [None, State("media_player.living_room", "idle")])
 async def test_update_player_removes_stopped_playback(monitor, state):
     monitor._playbacks["media_player.living_room"] = Playback(
@@ -360,6 +377,38 @@ async def test_new_playback_clears_cached_empty_markers(monitor, monkeypatch):
     assert 222 not in monitor._markers
 
 
+async def test_start_does_nothing_without_the_plex_entry(hass, monitor, caplog):
+    """Setup tests the connection first, so it takes a race to get here."""
+    listeners = hass.bus.async_listeners()
+
+    monitor.start()
+
+    assert "linked Plex entry is missing" in caplog.text
+    assert hass.bus.async_listeners() == listeners
+
+
+async def test_load_markers_forgets_the_item_used_longest_ago_when_full(
+    hass, monitor, monkeypatch
+):
+    monkeypatch.setattr(playback_module, "MARKER_CACHE_SIZE", 2)
+    monkeypatch.setattr(
+        playback_module, "resolve_plex_connection", Mock(return_value=object())
+    )
+    monkeypatch.setattr(
+        hass,
+        "async_add_executor_job",
+        AsyncMock(side_effect=lambda _, __, rating_key: _media_markers(rating_key)),
+    )
+
+    await monitor._async_load_markers(1)
+    await monitor._async_load_markers(2)
+    # Used again, so 2 is now the one used longest ago.
+    await monitor._async_load_markers(1)
+    await monitor._async_load_markers(3)
+
+    assert list(monitor._markers) == [1, 3]
+
+
 async def test_load_markers_fetches_once_and_refreshes_lru_position(
     hass, monitor, monkeypatch, marker
 ):
@@ -380,8 +429,17 @@ async def test_load_markers_fetches_once_and_refreshes_lru_position(
     assert list(monitor._markers) == [456, 123]
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        CannotConnect("offline"),
+        ItemNotFound("not analyzed yet"),
+        HomeAssistantError("The Plex server is not configured."),
+        RuntimeError("a bug"),
+    ],
+)
 async def test_load_markers_retries_after_temporary_failure(
-    hass, monitor, monkeypatch
+    hass, monitor, monkeypatch, error
 ):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     times = [now]
@@ -390,7 +448,7 @@ async def test_load_markers_retries_after_temporary_failure(
         playback_module, "resolve_plex_connection", Mock(return_value=object())
     )
     media = _media_markers(123)
-    executor = AsyncMock(side_effect=[RuntimeError("offline"), media])
+    executor = AsyncMock(side_effect=[error, media])
     monkeypatch.setattr(hass, "async_add_executor_job", executor)
 
     await monitor._async_load_markers(123)
@@ -406,6 +464,69 @@ async def test_load_markers_retries_after_temporary_failure(
     assert executor.await_count == 2
     assert monitor._markers[123] is media
     assert monitor._loading == set()
+
+
+@pytest.fixture
+def failing_plex(hass, monkeypatch):
+    """Let each read of markers end the way the test lists."""
+    monkeypatch.setattr(
+        playback_module, "resolve_plex_connection", Mock(return_value=object())
+    )
+    executor = AsyncMock()
+    monkeypatch.setattr(hass, "async_add_executor_job", executor)
+    return executor
+
+
+async def test_load_markers_does_not_take_a_missing_item_for_plex_being_down(
+    monitor, failing_plex, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    failing_plex.side_effect = [
+        ItemNotFound("no such item"),
+        CannotConnect("offline"),
+        ItemNotFound("no such item"),
+    ]
+
+    await monitor._async_load_markers(1)
+    assert "Markers cannot be read from" not in caplog.text
+
+    await monitor._async_load_markers(2)
+    assert caplog.text.count("Markers cannot be read from") == 1
+
+    # Plex answered again, even though it does not have the item.
+    await monitor._async_load_markers(3)
+    assert caplog.text.count("Markers can be read from") == 1
+
+
+async def test_load_markers_logs_why_the_plex_server_cannot_be_used(
+    hass, monitor, monkeypatch, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    monkeypatch.setattr(
+        playback_module,
+        "resolve_plex_connection",
+        Mock(side_effect=HomeAssistantError("The Plex server is not configured.")),
+    )
+
+    await monitor._async_load_markers(123)
+    await monitor._async_load_markers(456)
+
+    assert caplog.text.count("Markers cannot be read from") == 1
+    assert "The Plex server is not configured." in caplog.text
+
+
+async def test_load_markers_does_not_blame_plex_for_other_errors(
+    monitor, failing_plex, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    failing_plex.side_effect = RuntimeError("a bug, not a Plex failure")
+
+    await monitor._async_load_markers(123)
+
+    assert "Markers cannot be read from" not in caplog.text
+    assert "Unexpected error reading markers of 123" in caplog.text
+    assert "RuntimeError: a bug, not a Plex failure" in caplog.text
+
 
 
 async def test_state_changed_only_updates_players_owned_by_linked_plex(

@@ -250,6 +250,8 @@ PlexEx listens for state updates from media players created by the official Plex
 
 Markers are created by Plex itself when it analyzes the library (intro and credits detection are Plex Pass features). PlexEx does not guess: an item without markers produces no events.
 
+The **Playback event** entities are unavailable while the official Plex integration is not loaded for the server, for example while it is disabled or being reloaded. No playback events can arrive during that time.
+
 ### Event types
 
 | Event type | Fires when playback |

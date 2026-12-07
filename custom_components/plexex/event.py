@@ -2,9 +2,15 @@
 from __future__ import annotations
 
 from homeassistant.components.event import EventEntity
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryState,
+)
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .common import get_plex_entry
@@ -34,9 +40,10 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the server-wide and the per-player playback event entities."""
-    async_add_entities([PlexPlaybackEvent(entry)])
-
     plex_entry = get_plex_entry(hass, entry)
+    async_add_entities(
+        [PlexPlaybackEvent(entry, plex_entry.entry_id if plex_entry else None)]
+    )
     if plex_entry is None:
         return
 
@@ -62,7 +69,7 @@ async def async_setup_entry(
         added.intersection_update(players)
 
         new_entities = [
-            PlexPlayerPlaybackEvent(hass, entry, player)
+            PlexPlayerPlaybackEvent(hass, entry, plex_entry.entry_id, player)
             for unique_id, player in players.items()
             if unique_id not in added
         ]
@@ -113,14 +120,34 @@ class PlexPlaybackEvent(PlexExEntity, EventEntity):
     _attr_icon = "mdi:movie-play"
     _attr_event_types = list(PLAYBACK_EVENT_TYPES)
 
-    def __init__(self, entry: PlexExConfigEntry) -> None:
+    def __init__(self, entry: PlexExConfigEntry, plex_entry_id: str | None) -> None:
         """Initialize the event entity."""
         super().__init__(entry)
+        self._plex_entry_id = plex_entry_id
         self._attr_unique_id = _server_unique_id(entry)
+
+    @property
+    def available(self) -> bool:
+        """Return whether playback events can arrive.
+
+        They follow the media players of the official Plex integration, which
+        report nothing while its entry of the server is not loaded.
+        """
+        if self._plex_entry_id is None:
+            return False
+        plex_entry = self.hass.config_entries.async_get_entry(self._plex_entry_id)
+        return plex_entry is not None and plex_entry.state is ConfigEntryState.LOADED
 
     async def async_added_to_hass(self) -> None:
         """Listen for playback marker events from this PlexEx server."""
         await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                SIGNAL_CONFIG_ENTRY_CHANGED,
+                self._handle_config_entry_changed,
+            )
+        )
         for event_type in PLAYBACK_EVENT_TYPES:
             self.async_on_remove(
                 self.hass.bus.async_listen(
@@ -128,6 +155,14 @@ class PlexPlaybackEvent(PlexExEntity, EventEntity):
                     self._handle_playback_event,
                 )
             )
+
+    @callback
+    def _handle_config_entry_changed(
+        self, change: ConfigEntryChange, entry: ConfigEntry
+    ) -> None:
+        """Follow the official Plex entry being loaded, unloaded or removed."""
+        if entry.entry_id == self._plex_entry_id:
+            self.async_write_ha_state()
 
     def _matches(self, event: Event) -> bool:
         """Return whether a playback event belongs to this entity."""
@@ -150,10 +185,14 @@ class PlexPlayerPlaybackEvent(PlexPlaybackEvent):
     """Expose playback markers of one Plex media player."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: PlexExConfigEntry, player: entity_registry.RegistryEntry
+        self,
+        hass: HomeAssistant,
+        entry: PlexExConfigEntry,
+        plex_entry_id: str,
+        player: entity_registry.RegistryEntry,
     ) -> None:
         """Initialize the event entity of a Plex media player."""
-        super().__init__(entry)
+        super().__init__(entry, plex_entry_id)
         # The registry ID survives a rename of the media player entity.
         self._player_id = player.id
         self._attr_unique_id = _player_unique_id(entry, player)

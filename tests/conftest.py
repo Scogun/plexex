@@ -1,7 +1,14 @@
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.config_entries import ConfigEntryState, ConfigFlow
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    MockModule,
+    mock_config_flow,
+    mock_integration,
+    mock_platform,
+)
 from custom_components.plexex.const import PLEX_DOMAIN
 
 from tests.common import FakePlex
@@ -10,12 +17,32 @@ from tests.common import FakePlex
 def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
+class PlexStandInFlow(ConfigFlow):
+    """Config flow of the stand-in for the official Plex integration."""
+
+
 @pytest.fixture
 def plex_entry(hass):
+    """A loaded server of the official Plex integration.
+
+    The integration itself is a stand-in that loads and unloads its entries
+    without talking to Plex.
+    """
+    mock_integration(
+        hass,
+        MockModule(
+            PLEX_DOMAIN,
+            async_setup_entry=AsyncMock(return_value=True),
+            async_unload_entry=AsyncMock(return_value=True),
+        ),
+    )
+    # Home Assistant looks for the config flow when it sets an entry up.
+    mock_platform(hass, f"{PLEX_DOMAIN}.config_flow")
     entry = MockConfigEntry(
         domain=PLEX_DOMAIN,
         unique_id="test_plex_unique_id",
         title="Test Plex Server",
+        state=ConfigEntryState.LOADED,
         data={
             "server": "Test Plex Server",
             "server_config": {
@@ -26,7 +53,8 @@ def plex_entry(hass):
         },
     )
     entry.add_to_hass(hass)
-    return entry
+    with mock_config_flow(PLEX_DOMAIN, PlexStandInFlow):
+        yield entry
 
 @pytest.fixture
 def multiple_plex_entries(hass, plex_entry):
@@ -35,6 +63,7 @@ def multiple_plex_entries(hass, plex_entry):
         domain=PLEX_DOMAIN,
         unique_id="second-plex-id",
         title="Bedroom",
+        state=ConfigEntryState.LOADED,
         data={
             "server": "Bedroom",
             "server_config": {

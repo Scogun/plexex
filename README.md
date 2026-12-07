@@ -44,7 +44,23 @@ Adding a custom repository requires connecting a GitHub account to the Marketpla
 
 ### Configure PlexEx
 
-After installation, add PlexEx from **Settings → Devices & services → Add integration → PlexEx** and select the existing official Plex server.
+After installation, add PlexEx from **Settings → Devices & services → Add integration → PlexEx**. The setup asks for one thing:
+
+| Field | Description |
+|---|---|
+| **Plex server** | The server to add PlexEx to. The list shows the servers of the official Plex integration that PlexEx does not use yet. |
+
+PlexEx does not ask for an address or a token. It uses the connection the official Plex integration keeps for the server, so a change made there, such as a new address or a renewed token, applies to PlexEx too. There is nothing to configure after the setup.
+
+Before it adds the server, PlexEx connects to it. If that fails, the form is shown again with one of these errors, and you can try again or select another server:
+
+| Error | What to do |
+|---|---|
+| PlexEx could not connect to this Plex server | Check that the Plex server is running and that Home Assistant can reach it at the address the official Plex integration uses. |
+| The Plex server rejected the token | Re-authenticate the server in the official Plex integration, then try again. |
+| Unexpected error | Look in the Home Assistant log for the details. |
+
+The setup stops with a message instead of the form in two cases: when the official Plex integration has no server yet (add the server there first), and when every server already has a PlexEx entry.
 
 Add one PlexEx config entry for each Plex server you want to use.
 

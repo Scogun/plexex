@@ -50,19 +50,12 @@ class PlexPassBinarySensor(
     @property
     def is_on(self) -> bool | None:
         """Return whether Plex Pass is active."""
-        if self.coordinator.data is None:
-            return None
-
         return self.coordinator.data.plex_pass_active
 
     @property
     def extra_state_attributes(self) -> dict[str, object]:
         """Return Plex account details."""
         data = self.coordinator.data
-
-        if data is None:
-            return {}
-
         return {
             "username": data.username,
             "subscription_plan": data.subscription_plan,

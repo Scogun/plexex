@@ -57,15 +57,19 @@ async def test_server_entity_reports_playback_start_and_stop(
 
 
 async def test_events_of_another_server_are_ignored(hass, plex_entry, fake_plex):
+    player = add_plex_player(hass, plex_entry, "living_room")
     plexex_entry = await async_setup_plexex(hass, plex_entry)
 
     hass.bus.async_fire(
         f"{EVENT_PREFIX}intro_started",
-        {"server": "another-plexex-entry", "player_id": "media_player.anything"},
+        {"server": "another-plexex-entry", "player_id": player.entity_id},
     )
     await hass.async_block_till_done()
 
     assert hass.states.get(_event_entity_id(hass, plexex_entry)).state == "unknown"
+    # Not even when the other server names a player of this one.
+    player_entity_id = _event_entity_id(hass, plexex_entry, player)
+    assert hass.states.get(player_entity_id).state == "unknown"
 
 
 async def test_player_entity_joins_the_device_of_its_player(

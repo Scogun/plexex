@@ -1,3 +1,5 @@
+import pytest
+from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.plexex.common import get_plex_entry, resolve_plex_connection
@@ -17,3 +19,22 @@ async def test_plexex_config(hass, plex_entry):
         token="test-token",
         verify_ssl=True,
     )
+
+
+async def test_entry_without_a_server_id_has_no_plex_entry(hass, plex_entry):
+    plexex_entry = MockConfigEntry(domain=DOMAIN)
+    plexex_entry.add_to_hass(hass)
+
+    assert get_plex_entry(hass, plexex_entry) is None
+
+
+@pytest.mark.parametrize("server", [None, "not-a-plexex-entry-id"])
+async def test_resolve_connection_needs_a_matching_plexex_entry(
+    hass, plex_entry, server
+):
+    if server is not None:
+        # An entry of another server does not stand in for the one asked for.
+        MockConfigEntry(domain=DOMAIN, unique_id=plex_entry.unique_id).add_to_hass(hass)
+
+    with pytest.raises(ServiceValidationError, match="No matching PlexEx connection"):
+        resolve_plex_connection(hass, server)

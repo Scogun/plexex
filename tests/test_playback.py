@@ -247,6 +247,20 @@ async def test_update_player_records_playback_and_metadata(monitor, monkeypatch)
     check_positions.assert_called_once()
 
 
+async def test_update_player_dates_a_position_without_a_timestamp_as_now(
+    monitor, monkeypatch
+):
+    now = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    monkeypatch.setattr(playback_module.dt_util, "utcnow", lambda: now)
+    monkeypatch.setattr(monitor, "_async_load_markers", AsyncMock())
+    monkeypatch.setattr(monitor, "_async_check_positions", Mock())
+    state = _player_state("playing", media_position_updated_at=None)
+
+    await monitor._async_update_player("media_player.living_room", state)
+
+    assert monitor._playbacks["media_player.living_room"].updated_at == now
+
+
 @pytest.mark.parametrize("state", [None, State("media_player.living_room", "idle")])
 async def test_update_player_removes_stopped_playback(monitor, state):
     monitor._playbacks["media_player.living_room"] = Playback(
@@ -361,6 +375,38 @@ async def test_new_playback_clears_cached_empty_markers(monitor, monkeypatch):
     )
 
     assert 222 not in monitor._markers
+
+
+async def test_start_does_nothing_without_the_plex_entry(hass, monitor, caplog):
+    """Setup tests the connection first, so it takes a race to get here."""
+    listeners = hass.bus.async_listeners()
+
+    monitor.start()
+
+    assert "linked Plex entry is missing" in caplog.text
+    assert hass.bus.async_listeners() == listeners
+
+
+async def test_load_markers_forgets_the_item_used_longest_ago_when_full(
+    hass, monitor, monkeypatch
+):
+    monkeypatch.setattr(playback_module, "MARKER_CACHE_SIZE", 2)
+    monkeypatch.setattr(
+        playback_module, "resolve_plex_connection", Mock(return_value=object())
+    )
+    monkeypatch.setattr(
+        hass,
+        "async_add_executor_job",
+        AsyncMock(side_effect=lambda _, __, rating_key: _media_markers(rating_key)),
+    )
+
+    await monitor._async_load_markers(1)
+    await monitor._async_load_markers(2)
+    # Used again, so 2 is now the one used longest ago.
+    await monitor._async_load_markers(1)
+    await monitor._async_load_markers(3)
+
+    assert list(monitor._markers) == [1, 3]
 
 
 async def test_load_markers_fetches_once_and_refreshes_lru_position(

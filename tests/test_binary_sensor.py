@@ -1,5 +1,6 @@
 """Tests for the Plex Pass sensor and the coordinator that feeds it."""
 from dataclasses import replace
+import logging
 
 import pytest
 from homeassistant.helpers import entity_registry as er
@@ -7,6 +8,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.plexex.const import DOMAIN
 from custom_components.plexex.coordinator import UPDATE_INTERVAL
+from custom_components.plexex.plex_client import CannotConnect
 
 from tests.common import async_setup_plexex
 
@@ -72,7 +74,30 @@ async def test_sensor_becomes_unavailable_when_plex_stops_answering(
     plexex_entry = await async_setup_plexex(hass, plex_entry)
     assert _plex_pass_state(hass, plexex_entry).state == "on"
 
-    fake_plex.error = ConnectionError("Plex is down")
+    fake_plex.error = CannotConnect("Plex is down")
     await _async_wait_for_hourly_refresh(hass, freezer)
 
     assert _plex_pass_state(hass, plexex_entry).state == "unavailable"
+
+
+async def test_plex_not_answering_is_logged_once_and_so_is_its_return(
+    hass, freezer, plex_entry, fake_plex, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    await async_setup_plexex(hass, plex_entry)
+
+    fake_plex.error = CannotConnect("secret-token in the message")
+    await _async_wait_for_hourly_refresh(hass, freezer)
+    await _async_wait_for_hourly_refresh(hass, freezer)
+
+    assert caplog.text.count("Could not retrieve Plex Pass status") == 1
+    # The reason is logged in PlexEx's own words, never as the error text.
+    assert "could not be reached" in caplog.text
+    assert "secret-token" not in caplog.text
+    assert "recovered" not in caplog.text
+
+    fake_plex.error = None
+    await _async_wait_for_hourly_refresh(hass, freezer)
+    await _async_wait_for_hourly_refresh(hass, freezer)
+
+    assert caplog.text.count("recovered") == 1

@@ -291,8 +291,12 @@ def test_mark_watched_fetches_and_updates_item(monkeypatch, connection):
     assert calls == [456, "marked"]
 
 
-def test_mark_tells_an_unknown_rating_key_from_a_plex_failure(
-    monkeypatch, connection
+@pytest.mark.parametrize("call", [
+    lambda connection: plex_client.mark(connection, 456, "watched"),
+    lambda connection: plex_client.get_markers(connection, 456),
+])
+def test_an_unknown_rating_key_is_told_from_a_plex_failure(
+    monkeypatch, connection, call
 ):
     def fetch_item(rating_key):
         raise NotFound("(404) not_found")
@@ -301,15 +305,17 @@ def test_mark_tells_an_unknown_rating_key_from_a_plex_failure(
     monkeypatch.setattr(plex_client, "_connect", lambda _: plex)
 
     with pytest.raises(plex_client.ItemNotFound):
-        plex_client.mark(connection, 456, "watched")
+        call(connection)
 
 
 @pytest.mark.parametrize("call", [
     lambda connection: plex_client.search(connection, "movie", "Arrival"),
     lambda connection: plex_client.mark(connection, 456, "watched"),
+    lambda connection: plex_client.get_markers(connection, 456),
+    plex_client.get_capabilities,
 ])
 @pytest.mark.parametrize(("error", "expected"), PLEX_FAILURES)
-def test_actions_raise_plex_failures_as_client_errors(
+def test_requests_raise_plex_failures_as_client_errors(
     monkeypatch, connection, call, error, expected
 ):
     def fail(_):

@@ -14,7 +14,7 @@ from homeassistant.helpers.update_coordinator import (
 from .common import resolve_plex_connection
 from .const import DOMAIN
 from .models import PlexCapabilities, PlexExConfigEntry
-from .plex_client import get_capabilities
+from .plex_client import PlexError, get_capabilities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ class PlexCapabilitiesCoordinator(
                 get_capabilities,
                 connection,
             )
-        except Exception as err:
+        except PlexError as err:
             raise UpdateFailed(
-                f"Could not retrieve Plex Pass status: {err}"
+                f"Could not retrieve Plex Pass status: {err.reason}"
             ) from err

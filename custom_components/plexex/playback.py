@@ -17,6 +17,7 @@ from homeassistant.core import (
     State,
     callback,
 )
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
@@ -33,7 +34,7 @@ from .const import (
     PLAYBACK_STOPPED,
 )
 from .models import Marker, MediaMarkers, PlexExConfigEntry
-from .plex_client import get_markers
+from .plex_client import ItemNotFound, PlexError, get_markers
 
 _LOGGER = logging.getLogger(__name__)
 MARKER_CACHE_SIZE = 256
@@ -136,6 +137,8 @@ class PlexPlaybackMonitor:
         self._markers: OrderedDict[int, MediaMarkers | None] = OrderedDict()
         self._loading: set[int] = set()
         self._retry_at: dict[int, datetime] = {}
+        # Whether the last attempt to read markers got an answer from Plex.
+        self._plex_available = True
 
     def start(self) -> None:
         """Listen for state updates pushed by Plex media players."""
@@ -267,26 +270,52 @@ class PlexPlaybackMonitor:
                 connection,
                 rating_key,
             )
-        except Exception as err:
-            _LOGGER.debug(
-                "Could not read markers for %s (%s)",
-                rating_key,
-                type(err).__name__,
-            )
-            # Forget the retry times that have passed, so they do not pile up.
-            self._retry_at = {
-                key: retry_at
-                for key, retry_at in self._retry_at.items()
-                if retry_at > now
-            }
-            self._retry_at[rating_key] = dt_util.utcnow() + MARKERS_RETRY_INTERVAL
+        except ItemNotFound:
+            # Plex answered; it only does not have the item, or not yet.
+            self._async_plex_answered()
+            self._async_retry_later(rating_key, now)
+            return
+        except (PlexError, HomeAssistantError) as err:
+            if self._plex_available:
+                self._plex_available = False
+                _LOGGER.info(
+                    "Markers cannot be read from %s: %s",
+                    self._entry.title,
+                    err.reason if isinstance(err, PlexError) else err,
+                )
+            self._async_retry_later(rating_key, now)
+            return
+        except Exception:
+            # Not a Plex failure. Still retried later, so that an item that
+            # cannot be read is not asked for on every update of its player.
+            _LOGGER.exception("Unexpected error reading markers of %s", rating_key)
+            self._async_retry_later(rating_key, now)
             return
         finally:
             self._loading.discard(rating_key)
 
+        self._async_plex_answered()
         self._markers[rating_key] = markers
         if len(self._markers) > MARKER_CACHE_SIZE:
             self._markers.popitem(last=False)
+
+    @callback
+    def _async_plex_answered(self) -> None:
+        """Log once that Plex can be read again after it could not."""
+        if not self._plex_available:
+            self._plex_available = True
+            _LOGGER.info("Markers can be read from %s again", self._entry.title)
+
+    @callback
+    def _async_retry_later(self, rating_key: int, now: datetime) -> None:
+        """Do not read the markers of an item again for a while."""
+        # Forget the retry times that have passed, so they do not pile up.
+        self._retry_at = {
+            key: retry_at
+            for key, retry_at in self._retry_at.items()
+            if retry_at > now
+        }
+        self._retry_at[rating_key] = dt_util.utcnow() + MARKERS_RETRY_INTERVAL
 
     @callback
     def async_get_current_marker(

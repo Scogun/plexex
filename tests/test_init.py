@@ -11,6 +11,7 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.plexex.const import DOMAIN
 from custom_components.plexex.coordinator import PlexCapabilitiesCoordinator
 from custom_components.plexex.playback import PlexPlaybackMonitor
+from custom_components.plexex.plex_client import CannotConnect
 
 from tests.common import (
     add_plex_player,
@@ -56,7 +57,7 @@ async def test_setup_is_retried_until_plex_can_be_reached(
     hass, freezer, plex_entry, fake_plex
 ):
     """PlexEx is not set up against a Plex server it cannot talk to."""
-    fake_plex.error = ConnectionError("Plex is down")
+    fake_plex.error = CannotConnect("Plex is down")
     plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id=plex_entry.unique_id)
     plexex_entry.add_to_hass(hass)
 

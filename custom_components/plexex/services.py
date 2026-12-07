@@ -10,7 +10,7 @@ from .const import (
     SERVICE_MARK, SERVICE_SEARCH,
     SERVICE_SKIP_MARKER,
 )
-from .plex_client import InvalidAuth, ItemNotFound, PlexError, mark, search
+from .plex_client import ItemNotFound, PlexError, mark, search
 
 SEARCH_SCHEMA = probatio.Schema({
     probatio.Required("type"): probatio.In(SEARCH_TYPES),
@@ -29,20 +29,6 @@ SKIP_MARKER_SCHEMA = probatio.Schema({
     ),
 })
 
-def _failure_reason(err: PlexError) -> str:
-    """Say why a Plex request failed.
-
-    The text of the error itself is left out: it can hold the address and the
-    token of the Plex server.
-    """
-    if isinstance(err, InvalidAuth):
-        return (
-            "the Plex server rejected the token stored by the official Plex "
-            "integration"
-        )
-    return "the Plex server could not be reached or answered with an error"
-
-
 def async_register_services(hass: HomeAssistant) -> None:
     """Register PlexEx actions."""
     async def handle_search(call: ServiceCall) -> dict[str, Any]:
@@ -57,7 +43,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             )
         except PlexError as err:
             raise HomeAssistantError(
-                f"Plex {media_type} search failed: {_failure_reason(err)}."
+                f"Plex {media_type} search failed: {err.reason}."
             ) from err
 
     async def handle_mark(call: ServiceCall) -> None:
@@ -74,7 +60,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             ) from err
         except PlexError as err:
             raise HomeAssistantError(
-                f"Could not mark Plex item as {status}: {_failure_reason(err)}."
+                f"Could not mark Plex item as {status}: {err.reason}."
             ) from err
 
     async def handle_skip_marker(call: ServiceCall) -> None:

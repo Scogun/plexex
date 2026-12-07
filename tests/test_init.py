@@ -1,4 +1,6 @@
 from datetime import timedelta
+import threading
+from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -102,6 +104,33 @@ async def test_playback_is_monitored_until_the_entry_is_unloaded(
     await async_play_for(hass, freezer, 3)
 
     assert len(started) == 1
+
+
+async def test_unloading_stops_reading_the_players_active_at_startup(
+    hass, plex_entry, fake_plex
+):
+    """Nothing PlexEx started is still at work once its entry is unloaded."""
+    plex_answers = threading.Event()
+
+    def get_markers(connection, rating_key):
+        plex_answers.wait(timeout=5)
+        return media_markers(rating_key)
+
+    player = add_plex_player(hass, plex_entry)
+    await async_set_playback(hass, player.entity_id, 20)
+    plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id=plex_entry.unique_id)
+    plexex_entry.add_to_hass(hass)
+
+    with patch("custom_components.plexex.playback.get_markers", get_markers):
+        assert await hass.config_entries.async_setup(plexex_entry.entry_id)
+        monitor = plexex_entry.runtime_data.monitor
+        # Unloaded while Plex is still being asked for the markers.
+        assert await hass.config_entries.async_unload(plexex_entry.entry_id)
+        plex_answers.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert plexex_entry.state is ConfigEntryState.NOT_LOADED
+    assert not monitor._markers
 
 
 async def test_playback_running_at_startup_is_not_reported(

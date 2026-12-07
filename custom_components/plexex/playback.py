@@ -162,8 +162,10 @@ class PlexPlaybackMonitor:
                 POSITION_CHECK_INTERVAL,
             )
         )
-        self.hass.async_create_task(
-            self._async_seed_active_players(plex_entry.entry_id)
+        self._entry.async_create_background_task(
+            self.hass,
+            self._async_seed_active_players(plex_entry.entry_id),
+            name=f"{DOMAIN}_seed_active_players",
         )
 
     async def _async_seed_active_players(self, plex_entry_id: str) -> None:

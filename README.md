@@ -216,11 +216,11 @@ The same optional `server` field is available for `plexex.search` and `plexex.ma
 
 ## Plex Pass sensor
 
-Each PlexEx config entry creates a diagnostic binary sensor named **Plex Pass**. It is on when the Plex server reports an active Plex Pass; this is read from the server itself. Its attributes include the Plex username, subscription plan, and subscription features. These come from plex.tv using the server's token and are empty when the token cannot be used there, for example on a local server without a token. Everything is refreshed hourly.
+Each PlexEx config entry creates a diagnostic binary sensor named **Plex Pass**. It is on when the Plex server reports an active Plex Pass; this is read from the server itself. Its attributes include the Plex username, subscription plan, and subscription features. These come from plex.tv using the server's token and are empty when the token cannot be used there, for example on a local server without a token. Everything is refreshed hourly; see [Data updates](#data-updates).
 
 ## Playback marker triggers
 
-PlexEx listens for state updates from media players created by the official Plex integration. When a movie or an episode starts playing, it fetches and caches the item's markers. Between position updates, it estimates playback locally from `media_position` and `media_position_updated_at` and checks the estimate once per second; it does not poll Plex sessions. When the estimated position moves into or out of a marker, it fires a Home Assistant event and updates the PlexEx **Playback event** entity.
+PlexEx listens for state updates from media players created by the official Plex integration. When a movie or an episode starts playing, it fetches and caches the item's markers. Between position updates, it estimates playback locally from `media_position` and `media_position_updated_at` and checks the estimate once per second; it does not poll Plex sessions. When the estimated position moves into or out of a marker, it fires a Home Assistant event and updates the PlexEx **Playback event** entity. [Data updates](#data-updates) has the details.
 
 Markers are created by Plex itself when it analyzes the library (intro and credits detection are Plex Pass features). PlexEx does not guess: an item without markers produces no events.
 
@@ -394,6 +394,26 @@ The details come from the Plex library. They describe the first version of the i
 - **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
 - **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
 
+## Data updates
+
+PlexEx gets its data in three ways.
+
+**Playback is pushed, not polled.** PlexEx listens to the state updates of the media players of the official Plex integration and never asks Plex which sessions are running. Each update carries the item a player plays and its position. Between two updates PlexEx counts the position on by itself and checks it once per second, which is when marker events and triggers fire.
+
+**Markers are read once per item.** When a player starts a movie or an episode, PlexEx reads the markers and the media details of that item from the Plex server, and keeps them for later playbacks:
+
+- The last 256 items are kept until PlexEx is reloaded.
+- An item Plex had no markers for is read again the next time it is played, so markers Plex detects later are picked up.
+- If Plex cannot be read, PlexEx tries again after a minute.
+
+**The Plex Pass status is polled once per hour.** The poll reads the status from the Plex server and the account details from plex.tv. It also runs when PlexEx is set up or reloaded, and at once when the server is removed from the official Plex integration. The same poll is the connection check that raises and withdraws the repair issues.
+
+Everything else is read at the moment it is needed:
+
+- `plexex.search` and `plexex.mark` call the Plex server when the action runs. `plexex.skip_marker` makes no Plex request of its own: it uses the markers already read and lets the official Plex integration seek.
+- The address and the token are taken from the official Plex integration for every request, so a change made there applies at once.
+- A **Playback event** entity for a new player appears as soon as the official Plex integration adds the media player, and is removed with it.
+
 ## Supported Plex servers and players
 
 ### Plex servers
@@ -562,7 +582,6 @@ Automations and scripts that use `plexex.*` actions or triggers, `plexex_*` even
 ## Technical notes
 
 - PlexAPI network calls run in Home Assistant's executor, not in the event loop.
-- Markers are cached per item until the cache is full. An item Plex had no markers for is read again the next time it is played, so markers Plex detects later are picked up without a restart. If Plex cannot be read, PlexEx tries again after a minute.
 - `plexex.search` covers movies, shows, seasons, and episodes. Marker and playback events cover movies and TV episodes.
 - PlexEx creates one diagnostic binary sensor for each configured Plex server.
 - PlexAPI is supplied by the official Plex integration dependency; PlexEx does not install a second version.

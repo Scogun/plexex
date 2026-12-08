@@ -23,8 +23,44 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "plex_pass": {
+        "name": "Plex Pass",
+        "state_attributes": {
+          "username": {
+            "name": "Username"
+          },
+          "subscription_plan": {
+            "name": "Subscription plan"
+          },
+          "subscription_features": {
+            "name": "Subscription features"
+          }
+        }
+      }
+    },
     "event": {
       "playback_event": {
+        "name": "Playback event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "intro_started": "Intro started",
+              "intro_ended": "Intro ended",
+              "credits_started": "Credits started",
+              "credits_ended": "Credits ended",
+              "commercial_started": "Commercial started",
+              "commercial_ended": "Commercial ended",
+              "final_credits_started": "Final credits started",
+              "final_credits_ended": "Final credits ended",
+              "playback_started": "Playback started",
+              "playback_stopped": "Playback stopped"
+            }
+          }
+        }
+      },
+      "player_playback_event": {
+        "name": "{player} playback event",
         "state_attributes": {
           "event_type": {
             "state": {

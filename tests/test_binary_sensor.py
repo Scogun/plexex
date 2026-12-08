@@ -46,6 +46,8 @@ async def test_sensor_reports_plex_pass(
     assert state.attributes["username"] == "alice"
     assert state.attributes["subscription_plan"] == "lifetime"
     assert state.attributes["subscription_features"] == ["pass", "sync"]
+    # The name comes from the translations, after the name of the device.
+    assert state.attributes["friendly_name"] == "PlexEx (Test Plex Server) Plex Pass"
 
 
 async def test_sensor_is_a_diagnostic_entity_of_the_server_device(

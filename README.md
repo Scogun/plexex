@@ -436,6 +436,36 @@ The details come from the Plex library. They describe the first version of the i
 - **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
 - **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
 
+## Known limitations
+
+**Markers and playback events**
+
+- Only movies and TV episodes are followed. Music, clips, live TV and other media report nothing.
+- PlexEx reports the markers Plex created and does not detect any itself. Intro and credits detection are Plex Pass features, so without Plex Pass, or for an item Plex has not analyzed, there are no marker events.
+- Markers of an item are read once and then cached. If Plex changes the markers of an item that already had some, PlexEx keeps the old ones until it is reloaded. An item that had no markers is read again the next time it is played.
+- The playback position is an estimate: PlexEx takes the last position a player reported, counts on from there and checks once per second. An event can be about a second late, and a seek or a pause is only noticed once the player reports it.
+- Seeking over a whole marker, or backward into one, fires nothing.
+- A playback that is already running when PlexEx starts reports only its stop.
+- Trigger offsets are limited to five minutes before or after a marker.
+- The media details describe the first version of an item in the library and the audio stream Plex selects for it. They do not show which version or audio track a player chose, or what a transcode delivers.
+
+**Players**
+
+- Only players that the official Plex integration creates a media player for are followed.
+- `plexex.skip_marker` needs a player that supports remote seeking. Support varies by Plex app; see the table under `plexex.skip_marker`.
+
+**Plex server and account**
+
+- PlexEx has no connection of its own. It needs the official Plex integration and works with the servers set up there.
+- If the Plex server goes down while the official Plex integration stays loaded, the **Playback event** entities stay available. Only the **Plex Pass** sensor shows it, at its next hourly poll.
+- The Plex Pass status is read once per hour, so a change shows up to an hour late. The username and subscription details come from plex.tv and are empty when the server's token cannot be used there.
+- `plexex.mark` changes the watched state for the Plex account whose token the official Plex integration uses. Other users of the server are not affected.
+- `plexex.search` searches by title only.
+
+**Language**
+
+- PlexEx is translated into English only.
+
 ## Troubleshooting
 
 ### PlexEx shows "Failed setup, will retry"

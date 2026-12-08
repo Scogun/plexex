@@ -436,6 +436,60 @@ The details come from the Plex library. They describe the first version of the i
 - **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
 - **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
 
+## Troubleshooting
+
+### PlexEx shows "Failed setup, will retry"
+
+PlexEx connects to the Plex server before it loads. While that fails, Home Assistant retries on its own, and the entry shows the reason:
+
+- **The Plex server could not be reached or answered with an error.** The server is off, or Home Assistant cannot reach it at the address the official Plex integration uses. Nothing has to be done in PlexEx: it loads once the server answers.
+- **The Plex server rejected the token.** Re-authenticate the server in the official Plex integration. PlexEx uses the new token on its own.
+- **The Plex server is not configured in the official Plex integration.** The server was removed there. Add it again, or delete the PlexEx entry if you no longer use the server.
+
+For the last two, PlexEx also raises an issue under **Settings → System → Repairs**. The issue goes away once the problem is solved.
+
+### No events for a movie or an episode
+
+- **Plex has no markers for it.** PlexEx only reports markers Plex created. Intro and credits detection are Plex Pass features and run when Plex analyzes the library. An item without markers is read again the next time it is played, so markers Plex adds later are picked up.
+- **It is not a movie or an episode.** Music, clips and other media report nothing.
+- **It was already playing when PlexEx started.** Such a playback reports only its stop, and only the markers it enters from then on.
+- **The marker was skipped by seeking.** Seeking over a whole marker, or backward into one, fires nothing.
+- **The player does not report a position.** Events follow the media players of the official Plex integration. While playing, the media player needs the `media_content_id` and `media_position` attributes; check them under **Developer tools → States**.
+- **The trigger targets another player.** A trigger or a **Playback event** entity of one player ignores the others.
+
+### Events arrive late
+
+- PlexEx estimates the position between the updates a player sends and checks it once per second, so an event can be about a second late. Use a negative trigger offset to act ahead of a marker.
+- `playback_started` waits until PlexEx has read the item from Plex. If Plex cannot be reached at that moment, PlexEx tries again after a minute.
+
+### Entities are unavailable
+
+- **Playback event** entities are unavailable while the official Plex integration is not loaded for the server, for example while it is disabled, reloading, or failing its own setup. Solve it there.
+- The **Plex Pass** sensor is unavailable after an hourly poll failed, and returns with the next successful one. Reload PlexEx to check right away.
+
+### An action fails
+
+- **`plexex.skip_marker` says the player is not playing inside a marker.** This is expected when there is nothing to skip. If the action succeeds but the player does not move, the player does not support remote seeking; see the table under `plexex.skip_marker`.
+- **More than one PlexEx connection is configured.** Set the **Server** field of the action.
+- **The Plex library has no item with the rating key.** Use a `ratingKey` returned by `plexex.search`.
+- **The Plex server could not be reached, or rejected the token.** See the setup section above.
+
+### Debug logging and diagnostics
+
+To see what PlexEx does, open **Settings → Devices & services → PlexEx**, open the three-dot menu and select **Enable debug logging**. Reproduce the problem, then disable it again to download the log. Debug logging can also be turned on in `configuration.yaml`:
+
+```yaml
+logger:
+  logs:
+    custom_components.plexex: debug
+```
+
+With it on, the log shows when markers cannot be read from the Plex server and when they can be read again, each once.
+
+For a snapshot of what PlexEx knows, open the three-dot menu of the server's entry and select **Download diagnostics**. The file shows the state of the entry and of the official Plex entry, the Plex Pass data, the players PlexEx follows, and the items and markers it has cached. The token, the server address, the Plex username, titles and file paths are redacted.
+
+Attach the log and the diagnostics when you report a problem at <https://github.com/Scogun/PlexEx/issues>.
+
 ## Removing PlexEx
 
 PlexEx is removed like any other integration. Nothing has to be undone on the Plex server or in the official Plex integration.

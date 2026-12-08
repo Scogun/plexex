@@ -116,7 +116,6 @@ class PlexPlaybackEvent(PlexExEntity, EventEntity):
     """Expose playback markers of every player of a Plex server."""
 
     _attr_translation_key = "playback_event"
-    _attr_icon = "mdi:movie-play"
     _attr_event_types = list(PLAYBACK_EVENT_TYPES)
 
     def __init__(self, entry: PlexExConfigEntry, plex_entry_id: str | None) -> None:

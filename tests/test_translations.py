@@ -1,4 +1,4 @@
-"""Tests that the English translations cover what the entities show."""
+"""Tests that the translations and icons cover what the entities show."""
 import json
 from pathlib import Path
 
@@ -8,18 +8,16 @@ from custom_components.plexex.const import DOMAIN, PLAYBACK_EVENT_TYPES
 
 from tests.common import add_plex_player, async_setup_plexex
 
-TRANSLATIONS = json.loads(
-    (
-        Path(__file__).parent.parent
-        / "custom_components"
-        / DOMAIN
-        / "translations"
-        / "en.json"
-    ).read_text()
-)["entity"]
+INTEGRATION = Path(__file__).parent.parent / "custom_components" / DOMAIN
+TRANSLATIONS = json.loads((INTEGRATION / "translations" / "en.json").read_text())[
+    "entity"
+]
+ICONS = json.loads((INTEGRATION / "icons.json").read_text())["entity"]
 
 
-async def test_every_entity_is_named_by_a_translation(hass, plex_entry, fake_plex):
+async def test_every_entity_is_named_and_given_an_icon_by_its_translation_key(
+    hass, plex_entry, fake_plex
+):
     add_plex_player(hass, plex_entry, "living_room")
     add_plex_player(hass, plex_entry, "chrome", service_device=True)
     plexex_entry = await async_setup_plexex(hass, plex_entry)
@@ -32,6 +30,10 @@ async def test_every_entity_is_named_by_a_translation(hass, plex_entry, fake_ple
     assert len(entities) == 4
     for entity in entities:
         assert "name" in TRANSLATIONS[entity.domain][entity.translation_key]
+        assert "default" in ICONS[entity.domain][entity.translation_key]
+        # No icon set in code, which would win over the one in icons.json.
+        assert entity.original_icon is None
+        assert "icon" not in hass.states.get(entity.entity_id).attributes
 
 
 async def test_every_attribute_of_the_plex_pass_sensor_is_named(
@@ -44,11 +46,8 @@ async def test_every_attribute_of_the_plex_pass_sensor_is_named(
 
     named = TRANSLATIONS["binary_sensor"]["plex_pass"]["state_attributes"]
 
-    # All but the attributes Home Assistant adds and names itself.
-    own_attributes = set(hass.states.get(entity_id).attributes) - {
-        "friendly_name",
-        "icon",
-    }
+    # All but the name, which Home Assistant adds itself.
+    own_attributes = set(hass.states.get(entity_id).attributes) - {"friendly_name"}
     assert own_attributes == set(named)
 
 

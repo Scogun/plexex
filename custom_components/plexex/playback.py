@@ -324,6 +324,26 @@ class PlexPlaybackMonitor:
         self._retry_at[rating_key] = dt_util.utcnow() + MARKERS_RETRY_INTERVAL
 
     @callback
+    def async_get_diagnostics(self) -> dict[str, Any]:
+        """Describe what is followed and cached right now, for diagnostics."""
+        return {
+            "plex_available": self._plex_available,
+            "players": {
+                entity_id: asdict(playback)
+                for entity_id, playback in self._playbacks.items()
+            },
+            # Empty for an item that is not a movie or an episode.
+            "cached_items": {
+                str(rating_key): asdict(media) if media is not None else None
+                for rating_key, media in self._markers.items()
+            },
+            "retry_at": {
+                str(rating_key): retry_at.isoformat()
+                for rating_key, retry_at in self._retry_at.items()
+            },
+        }
+
+    @callback
     def async_get_current_marker(
         self, entity_id: str, kinds: Collection[str] = ()
     ) -> Marker | None:

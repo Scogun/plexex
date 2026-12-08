@@ -167,58 +167,7 @@ data:
 | `entity_id` | Yes | Media player created by the official Plex integration |
 | `markers` | No | Kinds of markers to skip: `intro`, `credits`, `final_credits`, `commercial`. Any marker is skipped when empty |
 
-The action fails if the player is not inside a marker (or not inside one of the selected kinds), so it is safe to call from a button. The seek itself is done by the official Plex integration through `media_player.media_seek`, so the player has to support remote seeking. In testing, support varied by player:
-
-<table>
-  <thead>
-    <tr>
-      <th>Plex app</th>
-      <th>Platform</th>
-      <th>Remote seek</th>
-      <th>Test status</th>
-    </tr>
-  </thead>
-  <tbody>
-   <tr>
-      <th>
-         Plex on Web 
-      </th>
-      <td></td>
-      <td style="text-align: center;">❌</td>
-      <td>Tested</td>
-   </tr>
-    <tr>
-      <th rowspan="3">Plex for Google TV</th>
-      <td>Android TV</td>
-      <td style="text-align: center;">❌</td>
-      <td>Tested</td>
-    </tr>
-    <tr><td>Fire TV</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
-    <tr><td>NVIDIA SHIELD</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
-    <tr>
-      <th rowspan="2">Plex Desktop</th>
-      <td>Windows</td>
-      <td style="text-align: center;">❌</td>
-      <td>Tested</td>
-    </tr>
-    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
-    <tr>
-      <th rowspan="2">Plex HTPC</th>
-      <td>Windows</td>
-      <td style="text-align: center;">✅</td>
-      <td>Tested</td>
-    </tr>
-    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
-   <tr>
-      <th>
-         Other platforms 
-      </th>
-      <td></td>
-      <td style="text-align: center;">❔</td>
-      <td>Not tested</td>
-   </tr>
-  </tbody>
-</table>
+The action fails if the player is not inside a marker (or not inside one of the selected kinds), so it is safe to call from a button. The seek itself is done by the official Plex integration through `media_player.media_seek`, so the player has to support remote seeking. Support varies by Plex app; see [Supported Plex servers and players](#supported-plex-servers-and-players).
 
 Skipping the final credits seeks to their end, which is usually the end of the item.
 
@@ -436,6 +385,75 @@ The details come from the Plex library. They describe the first version of the i
 - **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
 - **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
 
+## Supported Plex servers and players
+
+### Plex servers
+
+PlexEx works with every Plex Media Server that is set up in the official Plex integration, and has no requirements of its own for the server. It uses the address and the token the official integration stores, so a server that works there works in PlexEx.
+
+- **Markers** exist only where Plex created them. Intro and credits detection need Plex Pass and run as part of Plex's library analysis, unless they are turned off in the settings of the Plex server.
+- **A server without a token**, such as a local server that is not signed in to a Plex account, is supported. The **Plex Pass** sensor then has no account details.
+- **Not supported:** a Plex server that is not set up in the official Plex integration, and media servers other than Plex.
+
+### Plex players
+
+Marker and playback events, the triggers and the **Playback event** entities work with every Plex app the official Plex integration creates a media player for, as long as that media player reports the item it plays and its position. Apps that have no device of their own in the official integration, such as Plex Web, are followed too; their **Playback event** entity is on the PlexEx device of the server.
+
+`plexex.skip_marker` also needs the app to accept a seek sent by the official Plex integration. This is what was found in testing:
+
+<table>
+  <thead>
+    <tr>
+      <th>Plex app</th>
+      <th>Platform</th>
+      <th>Remote seek</th>
+      <th>Test status</th>
+    </tr>
+  </thead>
+  <tbody>
+   <tr>
+      <th>
+         Plex on Web 
+      </th>
+      <td></td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+   </tr>
+    <tr>
+      <th rowspan="3">Plex for Google TV</th>
+      <td>Android TV</td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>Fire TV</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr><td>NVIDIA SHIELD</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr>
+      <th rowspan="2">Plex Desktop</th>
+      <td>Windows</td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr>
+      <th rowspan="2">Plex HTPC</th>
+      <td>Windows</td>
+      <td style="text-align: center;">✅</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+   <tr>
+      <th>
+         Other platforms 
+      </th>
+      <td></td>
+      <td style="text-align: center;">❔</td>
+      <td>Not tested</td>
+   </tr>
+  </tbody>
+</table>
+
+Marker and playback events do not depend on remote seeking.
+
 ## Known limitations
 
 **Markers and playback events**
@@ -452,7 +470,7 @@ The details come from the Plex library. They describe the first version of the i
 **Players**
 
 - Only players that the official Plex integration creates a media player for are followed.
-- `plexex.skip_marker` needs a player that supports remote seeking. Support varies by Plex app; see the table under `plexex.skip_marker`.
+- `plexex.skip_marker` needs a player that supports remote seeking. Support varies by Plex app; see [Supported Plex servers and players](#supported-plex-servers-and-players).
 
 **Plex server and account**
 
@@ -499,7 +517,7 @@ For the last two, PlexEx also raises an issue under **Settings → System → Re
 
 ### An action fails
 
-- **`plexex.skip_marker` says the player is not playing inside a marker.** This is expected when there is nothing to skip. If the action succeeds but the player does not move, the player does not support remote seeking; see the table under `plexex.skip_marker`.
+- **`plexex.skip_marker` says the player is not playing inside a marker.** This is expected when there is nothing to skip. If the action succeeds but the player does not move, the player does not support remote seeking; see [Supported Plex servers and players](#supported-plex-servers-and-players).
 - **More than one PlexEx connection is configured.** Set the **Server** field of the action.
 - **The Plex library has no item with the rating key.** Use a `ratingKey` returned by `plexex.search`.
 - **The Plex server could not be reached, or rejected the token.** See the setup section above.

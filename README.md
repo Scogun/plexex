@@ -12,6 +12,15 @@ PlexEx extends an existing Plex Media Server connection with automation actions 
 
 PlexEx reuses the URL and token stored by the official Home Assistant Plex integration. It does not ask for Plex credentials again.
 
+## Use cases
+
+- **Bring the lights up at the credits.** Start an automation when the final credits begin, or a few seconds before with a trigger offset, and dim the lights again when a new item starts. See [Triggers with an offset](#triggers-with-an-offset).
+- **Skip intros, credits and commercials.** Skip them automatically on every player, or from a button or a remote. See [Skip intros automatically](#example-skip-intros-automatically).
+- **Set the room for a movie.** Dim the lights and close the blinds when a player starts a movie, and undo it when playback has stopped for a while. See [Playback started and stopped](#playback-started-and-stopped).
+- **Match the equipment to the media.** Use the audio channels, the aspect ratio or the edition of what is playing to pick a sound mode or a screen format. See [Media details](#media-details).
+- **Reset the watched state.** Find movies or episodes by title and mark them as unwatched before watching them again, or mark them as watched from an automation. See [Search and mark all matching movies as unwatched](#example-search-and-mark-all-matching-movies-as-unwatched).
+- **Act only on one room.** Follow a single player or all of them, so an automation runs for the living room and not for a phone. See [React to one player](#react-to-one-player).
+
 ## Requirements
 
 - Home Assistant 2026.11 or newer.

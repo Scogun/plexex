@@ -32,9 +32,8 @@ class PlexPassBinarySensor(
 ):
     """Represent Plex Pass subscription status."""
 
-    _attr_name = "Plex Pass"
+    _attr_translation_key = "plex_pass"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:account-check"
 
     def __init__(
             self,

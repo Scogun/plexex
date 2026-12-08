@@ -115,9 +115,7 @@ async def async_setup_entry(
 class PlexPlaybackEvent(PlexExEntity, EventEntity):
     """Expose playback markers of every player of a Plex server."""
 
-    _attr_name = "Playback event"
     _attr_translation_key = "playback_event"
-    _attr_icon = "mdi:movie-play"
     _attr_event_types = list(PLAYBACK_EVENT_TYPES)
 
     def __init__(self, entry: PlexExConfigEntry, plex_entry_id: str | None) -> None:
@@ -215,7 +213,8 @@ class PlexPlayerPlaybackEvent(PlexPlaybackEvent):
             # Web and other transient players share one service device, so
             # keep them apart by name on the PlexEx server device instead.
             name = player.name or player.original_name or player.entity_id
-            self._attr_name = f"{name} playback event"
+            self._attr_translation_key = "player_playback_event"
+            self._attr_translation_placeholders = {"player": name}
 
     def _matches(self, event: Event) -> bool:
         """Return whether a playback event came from this media player."""

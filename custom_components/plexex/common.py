@@ -28,7 +28,7 @@ def plex_connection(plex_entry: ConfigEntry) -> PlexConnection:
     token = server_config.get("token")
     if not url:
         raise HomeAssistantError(
-            "The selected official Plex entry has no URL in data.server_config."
+            translation_domain=DOMAIN, translation_key="plex_server_without_url"
         )
 
     return PlexConnection(
@@ -62,21 +62,18 @@ def resolve_plex_connection(
         ]
         if len(connections) > 1:
             raise ServiceValidationError(
-                "More than one PlexEx connection is configured. Specify 'server'."
+                translation_domain=DOMAIN, translation_key="server_not_specified"
             )
 
     if not connections:
         raise ServiceValidationError(
-            "No matching PlexEx connection is configured. Add PlexEx and select "
-            "an existing official Plex integration entry."
+            translation_domain=DOMAIN, translation_key="server_not_found"
         )
 
     plex_entry = get_plex_entry(hass, connections[0])
     if plex_entry is None:
         raise ServiceValidationError(
-            "The Plex server linked to this PlexEx connection is not configured "
-            "in the official Plex integration. Add the server there, or remove "
-            "this PlexEx entry and add it again."
+            translation_domain=DOMAIN, translation_key="plex_server_missing"
         )
 
     return plex_connection(plex_entry)

@@ -33,7 +33,11 @@ async def test_server_entity_reports_events_of_every_player(
 ):
     plexex_entry = await async_setup_plexex(hass, plex_entry)
     entity_id = _event_entity_id(hass, plexex_entry)
-    assert hass.states.get(entity_id).state == "unknown"
+    state = hass.states.get(entity_id)
+    assert state.state == "unknown"
+    assert state.attributes["friendly_name"] == (
+        "PlexEx (Test Plex Server) Playback event"
+    )
 
     await _fire(hass, plexex_entry, "intro_started", "media_player.anything")
 
@@ -82,6 +86,10 @@ async def test_player_entity_joins_the_device_of_its_player(
     entity_id = _event_entity_id(hass, plexex_entry, player)
     other_entity_id = _event_entity_id(hass, plexex_entry, other_player)
     assert er.async_get(hass).async_get(entity_id).device_id == player.device_id
+    # Named after the device of the player.
+    assert hass.states.get(entity_id).attributes["friendly_name"] == (
+        "Living_Room Playback event"
+    )
 
     await _fire(hass, plexex_entry, "credits_started", player.entity_id)
 
@@ -119,6 +127,9 @@ async def test_transient_players_are_named_on_the_server_device(
         entity = registry.async_get(_event_entity_id(hass, plexex_entry, player))
         assert entity.device_id == server_device.id
         assert entity.original_name == f"{name} playback event"
+        assert hass.states.get(entity.entity_id).attributes["friendly_name"] == (
+            f"PlexEx (Test Plex Server) {name} playback event"
+        )
 
 
 async def test_player_entity_is_created_and_removed_with_its_player(

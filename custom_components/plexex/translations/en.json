@@ -23,8 +23,44 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "plex_pass": {
+        "name": "Plex Pass",
+        "state_attributes": {
+          "username": {
+            "name": "Username"
+          },
+          "subscription_plan": {
+            "name": "Subscription plan"
+          },
+          "subscription_features": {
+            "name": "Subscription features"
+          }
+        }
+      }
+    },
     "event": {
       "playback_event": {
+        "name": "Playback event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "intro_started": "Intro started",
+              "intro_ended": "Intro ended",
+              "credits_started": "Credits started",
+              "credits_ended": "Credits ended",
+              "commercial_started": "Commercial started",
+              "commercial_ended": "Commercial ended",
+              "final_credits_started": "Final credits started",
+              "final_credits_ended": "Final credits ended",
+              "playback_started": "Playback started",
+              "playback_stopped": "Playback stopped"
+            }
+          }
+        }
+      },
+      "player_playback_event": {
+        "name": "{player} playback event",
         "state_attributes": {
           "event_type": {
             "state": {
@@ -42,6 +78,51 @@
           }
         }
       }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "The Plex server could not be reached or answered with an error."
+    },
+    "invalid_auth": {
+      "message": "The Plex server rejected the token stored by the official Plex integration."
+    },
+    "item_not_found": {
+      "message": "The Plex library has no item with the rating key {rating_key}."
+    },
+    "empty_title": {
+      "message": "The {media_type} title cannot be empty."
+    },
+    "empty_rating_key": {
+      "message": "The rating key cannot be empty."
+    },
+    "not_in_marker": {
+      "message": "{entity_id} is not playing inside a marker."
+    },
+    "not_in_selected_marker": {
+      "message": "{entity_id} is not playing inside one of the selected markers."
+    },
+    "server_not_specified": {
+      "message": "More than one PlexEx connection is configured. Specify the server."
+    },
+    "server_not_found": {
+      "message": "No matching PlexEx connection is configured. Add PlexEx and select an existing server of the official Plex integration."
+    },
+    "plex_server_missing": {
+      "message": "The Plex server linked to this PlexEx connection is not configured in the official Plex integration. Add the server there, or remove this PlexEx entry and add it again."
+    },
+    "plex_server_without_url": {
+      "message": "The official Plex integration has no address stored for this Plex server."
+    }
+  },
+  "issues": {
+    "invalid_auth": {
+      "title": "{name}: the Plex server rejected the token",
+      "description": "PlexEx uses the token that the official Plex integration stores for this Plex server, and the server no longer accepts it. Until this is solved, PlexEx cannot read the server.\n\nTo solve it, re-authenticate the server in the official Plex integration under **Settings → Devices & services**. PlexEx uses the new token on its own, and this issue then goes away."
+    },
+    "plex_server_missing": {
+      "title": "{name}: the Plex server is missing from the official Plex integration",
+      "description": "PlexEx works through the official Plex integration, and the Plex server of this PlexEx entry is no longer set up there. Until this is solved, PlexEx cannot read the server.\n\nTo solve it, add the server to the official Plex integration again. If you no longer use the server, delete this PlexEx entry instead."
     }
   },
   "triggers": {

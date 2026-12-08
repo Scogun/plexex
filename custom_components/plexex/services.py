@@ -35,7 +35,11 @@ def async_register_services(hass: HomeAssistant) -> None:
         media_type = call.data["type"]
         title = call.data["title"].strip()
         if not title:
-            raise ServiceValidationError(f"The {media_type} title cannot be empty.")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="empty_title",
+                translation_placeholders={"media_type": media_type},
+            )
         connection = resolve_plex_connection(hass, call.data.get(CONF_SERVER))
         try:
             return await hass.async_add_executor_job(
@@ -43,24 +47,28 @@ def async_register_services(hass: HomeAssistant) -> None:
             )
         except PlexError as err:
             raise HomeAssistantError(
-                f"Plex {media_type} search failed: {err.reason}."
+                translation_domain=DOMAIN, translation_key=err.translation_key
             ) from err
 
     async def handle_mark(call: ServiceCall) -> None:
         rating_key = call.data["rating_key"]
         if not rating_key:
-            raise ServiceValidationError("The rating_key cannot be empty.")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="empty_rating_key"
+            )
         status = call.data["status"]
         connection = resolve_plex_connection(hass, call.data.get(CONF_SERVER))
         try:
             await hass.async_add_executor_job(mark, connection, rating_key, status)
         except ItemNotFound as err:
             raise ServiceValidationError(
-                f"The Plex library has no item with the rating key {rating_key}."
+                translation_domain=DOMAIN,
+                translation_key=err.translation_key,
+                translation_placeholders={"rating_key": str(rating_key)},
             ) from err
         except PlexError as err:
             raise HomeAssistantError(
-                f"Could not mark Plex item as {status}: {err.reason}."
+                translation_domain=DOMAIN, translation_key=err.translation_key
             ) from err
 
     async def handle_skip_marker(call: ServiceCall) -> None:
@@ -81,8 +89,11 @@ def async_register_services(hass: HomeAssistant) -> None:
         )
         if marker is None:
             raise ServiceValidationError(
-                f"{entity_id} is not playing inside "
-                f"{'one of the selected markers' if kinds else 'a marker'}."
+                translation_domain=DOMAIN,
+                translation_key=(
+                    "not_in_selected_marker" if kinds else "not_in_marker"
+                ),
+                translation_placeholders={"entity_id": entity_id},
             )
         # The official Plex integration owns the player, so let it seek.
         await hass.services.async_call(

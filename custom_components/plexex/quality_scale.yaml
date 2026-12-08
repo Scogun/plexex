@@ -54,3 +54,53 @@ rules:
       PlexEx stores no credentials. It uses the token of the official Plex
       integration, which has its own reauthentication flow.
   test-coverage: done
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: >-
+      PlexEx has no connection of its own to discover. It uses the servers
+      that are set up in the official Plex integration.
+  discovery-update-info:
+    status: exempt
+    comment: >-
+      PlexEx stores no network information. It reads the address from the
+      official Plex integration for every request.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: done
+    comment: >-
+      PlexEx has one device for each server. The event entities of players
+      are added with the media players of the official Plex integration,
+      without a reload.
+  entity-category: done
+  entity-device-class:
+    status: exempt
+    comment: >-
+      No binary sensor or event device class fits a subscription status or a
+      playback marker.
+  entity-disabled-by-default:
+    status: exempt
+    comment: PlexEx has no noisy or rarely used entities.
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow:
+    status: exempt
+    comment: >-
+      A PlexEx entry has no settings. It is tied to its server by the server
+      ID, and the connection belongs to the official Plex integration.
+  repair-issues: done
+  stale-devices:
+    status: done
+    comment: >-
+      The PlexEx device is removed with its entry. The event entities of
+      players that the official Plex integration removed are removed too.

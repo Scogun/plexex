@@ -1,4 +1,19 @@
 {
+  "entity": {
+    "binary_sensor": {
+      "plex_pass": {
+        "default": "mdi:account-check"
+      }
+    },
+    "event": {
+      "playback_event": {
+        "default": "mdi:movie-play"
+      },
+      "player_playback_event": {
+        "default": "mdi:movie-play"
+      }
+    }
+  },
   "triggers": {
     "intro_started": {
       "trigger": "mdi:play-box-outline"

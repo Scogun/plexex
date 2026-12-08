@@ -8,6 +8,8 @@ from custom_components.plexex.common import resolve_plex_connection
 from custom_components.plexex.const import DOMAIN
 from custom_components.plexex.models import PlexConnection
 
+from tests.common import assert_error
+
 
 @pytest.mark.parametrize("server_index", [0, 1])
 async def test_resolve_connection_selects_each_plex_server(
@@ -45,5 +47,7 @@ async def test_resolve_connection_requires_server_when_multiple_are_configured(
             data={},
         ).add_to_hass(hass)
 
-    with pytest.raises(ServiceValidationError, match="Specify 'server'"):
+    with pytest.raises(ServiceValidationError) as raised:
         resolve_plex_connection(hass, None)
+
+    assert_error(raised.value, "server_not_specified")

@@ -20,6 +20,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.translation import async_get_exception_message
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
@@ -33,8 +34,9 @@ from .const import (
     PLAYBACK_STARTED,
     PLAYBACK_STOPPED,
 )
+from .issues import ISSUE_INVALID_AUTH, async_create_issue, async_delete_issue
 from .models import Marker, MediaMarkers, PlexExConfigEntry
-from .plex_client import ItemNotFound, PlexError, get_markers
+from .plex_client import InvalidAuth, ItemNotFound, PlexError, get_markers
 
 _LOGGER = logging.getLogger(__name__)
 MARKER_CACHE_SIZE = 256
@@ -278,12 +280,18 @@ class PlexPlaybackMonitor:
             self._async_retry_later(rating_key, now)
             return
         except (PlexError, HomeAssistantError) as err:
+            if isinstance(err, InvalidAuth):
+                # Not left to the hourly poll of the Plex Pass status.
+                async_create_issue(self.hass, self._entry, ISSUE_INVALID_AUTH)
             if self._plex_available:
                 self._plex_available = False
                 _LOGGER.info(
                     "Markers cannot be read from %s: %s",
                     self._entry.title,
-                    err.reason if isinstance(err, PlexError) else err,
+                    # Logged in English, like every exception message.
+                    async_get_exception_message(DOMAIN, err.translation_key)
+                    if isinstance(err, PlexError)
+                    else err,
                 )
             self._async_retry_later(rating_key, now)
             return
@@ -304,6 +312,7 @@ class PlexPlaybackMonitor:
     @callback
     def _async_plex_answered(self) -> None:
         """Log once that Plex can be read again after it could not."""
+        async_delete_issue(self.hass, self._entry, ISSUE_INVALID_AUTH)
         if not self._plex_available:
             self._plex_available = True
             _LOGGER.info("Markers can be read from %s again", self._entry.title)
@@ -318,6 +327,26 @@ class PlexPlaybackMonitor:
             if retry_at > now
         }
         self._retry_at[rating_key] = dt_util.utcnow() + MARKERS_RETRY_INTERVAL
+
+    @callback
+    def async_get_diagnostics(self) -> dict[str, Any]:
+        """Describe what is followed and cached right now, for diagnostics."""
+        return {
+            "plex_available": self._plex_available,
+            "players": {
+                entity_id: asdict(playback)
+                for entity_id, playback in self._playbacks.items()
+            },
+            # Empty for an item that is not a movie or an episode.
+            "cached_items": {
+                str(rating_key): asdict(media) if media is not None else None
+                for rating_key, media in self._markers.items()
+            },
+            "retry_at": {
+                str(rating_key): retry_at.isoformat()
+                for rating_key, retry_at in self._retry_at.items()
+            },
+        }
 
     @callback
     def async_get_current_marker(

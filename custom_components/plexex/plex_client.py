@@ -38,33 +38,30 @@ def _connect(connection: PlexConnection) -> PlexServer:
 class PlexError(Exception):
     """A request to the Plex server failed.
 
-    ``reason`` says why, in words that can be shown and logged. The text of
-    the error itself cannot: it can hold the address and the token of the
-    Plex server.
+    ``translation_key`` names the message that says why, which can be shown
+    and logged. The text of the error itself cannot: it can hold the address
+    and the token of the Plex server.
     """
 
-    reason: str
+    translation_key: str
 
 
 class CannotConnect(PlexError):
     """The Plex server could not be reached, or it answered with an error."""
 
-    reason = "the Plex server could not be reached or answered with an error"
+    translation_key = "cannot_connect"
 
 
 class InvalidAuth(PlexError):
     """The Plex server rejected the token."""
 
-    reason = (
-        "the Plex server rejected the token stored by the official Plex "
-        "integration"
-    )
+    translation_key = "invalid_auth"
 
 
 class ItemNotFound(PlexError):
     """The Plex library has no item with the given rating key."""
 
-    reason = "the Plex library has no item with this rating key"
+    translation_key = "item_not_found"
 
 
 @contextmanager

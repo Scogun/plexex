@@ -5,6 +5,10 @@ entry (the ``plex_entry`` fixture), its media players and their states.
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from string import Formatter
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -22,6 +26,27 @@ from custom_components.plexex.models import (
     MediaMarkers,
     PlexCapabilities,
 )
+
+EXCEPTIONS = json.loads(
+    (
+        Path(__file__).parent.parent
+        / "custom_components"
+        / DOMAIN
+        / "translations"
+        / "en.json"
+    ).read_text()
+)["exceptions"]
+
+
+def assert_error(error: Exception, key: str, **placeholders: str) -> None:
+    """Check which message of the translations an error shows, and with what."""
+    assert error.translation_domain == DOMAIN
+    assert error.translation_key == key
+    assert (error.translation_placeholders or {}) == placeholders
+    # The message needs exactly the values the error brings.
+    fields = {field for _, field, _, _ in Formatter().parse(EXCEPTIONS[key]["message"])}
+    assert fields - {None} == set(placeholders)
+
 
 INTRO = Marker("intro", False, 10_000, 40_000)
 DETAILS = MediaDetails(

@@ -12,6 +12,15 @@ PlexEx extends an existing Plex Media Server connection with automation actions 
 
 PlexEx reuses the URL and token stored by the official Home Assistant Plex integration. It does not ask for Plex credentials again.
 
+## Use cases
+
+- **Bring the lights up at the credits.** Start an automation when the final credits begin, or a few seconds before with a trigger offset, and dim the lights again when a new item starts. See [Triggers with an offset](#triggers-with-an-offset).
+- **Skip intros, credits and commercials.** Skip them automatically on every player, or from a button or a remote. See [Skip intros automatically](#example-skip-intros-automatically).
+- **Set the room for a movie.** Dim the lights and close the blinds when a player starts a movie, and undo it when playback has stopped for a while. See [Playback started and stopped](#playback-started-and-stopped).
+- **Match the equipment to the media.** Use the audio channels, the aspect ratio or the edition of what is playing to pick a sound mode or a screen format. See [Media details](#media-details).
+- **Reset the watched state.** Find movies or episodes by title and mark them as unwatched before watching them again, or mark them as watched from an automation. See [Search and mark all matching movies as unwatched](#example-search-and-mark-all-matching-movies-as-unwatched).
+- **Act only on one room.** Follow a single player or all of them, so an automation runs for the living room and not for a phone. See [React to one player](#react-to-one-player).
+
 ## Requirements
 
 - Home Assistant 2026.11 or newer.
@@ -167,58 +176,7 @@ data:
 | `entity_id` | Yes | Media player created by the official Plex integration |
 | `markers` | No | Kinds of markers to skip: `intro`, `credits`, `final_credits`, `commercial`. Any marker is skipped when empty |
 
-The action fails if the player is not inside a marker (or not inside one of the selected kinds), so it is safe to call from a button. The seek itself is done by the official Plex integration through `media_player.media_seek`, so the player has to support remote seeking. In testing, support varied by player:
-
-<table>
-  <thead>
-    <tr>
-      <th>Plex app</th>
-      <th>Platform</th>
-      <th>Remote seek</th>
-      <th>Test status</th>
-    </tr>
-  </thead>
-  <tbody>
-   <tr>
-      <th>
-         Plex on Web 
-      </th>
-      <td></td>
-      <td style="text-align: center;">❌</td>
-      <td>Tested</td>
-   </tr>
-    <tr>
-      <th rowspan="3">Plex for Google TV</th>
-      <td>Android TV</td>
-      <td style="text-align: center;">❌</td>
-      <td>Tested</td>
-    </tr>
-    <tr><td>Fire TV</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
-    <tr><td>NVIDIA SHIELD</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
-    <tr>
-      <th rowspan="2">Plex Desktop</th>
-      <td>Windows</td>
-      <td style="text-align: center;">❌</td>
-      <td>Tested</td>
-    </tr>
-    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
-    <tr>
-      <th rowspan="2">Plex HTPC</th>
-      <td>Windows</td>
-      <td style="text-align: center;">✅</td>
-      <td>Tested</td>
-    </tr>
-    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
-   <tr>
-      <th>
-         Other platforms 
-      </th>
-      <td></td>
-      <td style="text-align: center;">❔</td>
-      <td>Not tested</td>
-   </tr>
-  </tbody>
-</table>
+The action fails if the player is not inside a marker (or not inside one of the selected kinds), so it is safe to call from a button. The seek itself is done by the official Plex integration through `media_player.media_seek`, so the player has to support remote seeking. Support varies by Plex app; see [Supported Plex servers and players](#supported-plex-servers-and-players).
 
 Skipping the final credits seeks to their end, which is usually the end of the item.
 
@@ -258,11 +216,11 @@ The same optional `server` field is available for `plexex.search` and `plexex.ma
 
 ## Plex Pass sensor
 
-Each PlexEx config entry creates a diagnostic binary sensor named **Plex Pass**. It is on when the Plex server reports an active Plex Pass; this is read from the server itself. Its attributes include the Plex username, subscription plan, and subscription features. These come from plex.tv using the server's token and are empty when the token cannot be used there, for example on a local server without a token. Everything is refreshed hourly.
+Each PlexEx config entry creates a diagnostic binary sensor named **Plex Pass**. It is on when the Plex server reports an active Plex Pass; this is read from the server itself. Its attributes include the Plex username, subscription plan, and subscription features. These come from plex.tv using the server's token and are empty when the token cannot be used there, for example on a local server without a token. Everything is refreshed hourly; see [Data updates](#data-updates).
 
 ## Playback marker triggers
 
-PlexEx listens for state updates from media players created by the official Plex integration. When a movie or an episode starts playing, it fetches and caches the item's markers. Between position updates, it estimates playback locally from `media_position` and `media_position_updated_at` and checks the estimate once per second; it does not poll Plex sessions. When the estimated position moves into or out of a marker, it fires a Home Assistant event and updates the PlexEx **Playback event** entity.
+PlexEx listens for state updates from media players created by the official Plex integration. When a movie or an episode starts playing, it fetches and caches the item's markers. Between position updates, it estimates playback locally from `media_position` and `media_position_updated_at` and checks the estimate once per second; it does not poll Plex sessions. When the estimated position moves into or out of a marker, it fires a Home Assistant event and updates the PlexEx **Playback event** entity. [Data updates](#data-updates) has the details.
 
 Markers are created by Plex itself when it analyzes the library (intro and credits detection are Plex Pass features). PlexEx does not guess: an item without markers produces no events.
 
@@ -436,6 +394,179 @@ The details come from the Plex library. They describe the first version of the i
 - **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
 - **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
 
+## Data updates
+
+PlexEx gets its data in three ways.
+
+**Playback is pushed, not polled.** PlexEx listens to the state updates of the media players of the official Plex integration and never asks Plex which sessions are running. Each update carries the item a player plays and its position. Between two updates PlexEx counts the position on by itself and checks it once per second, which is when marker events and triggers fire.
+
+**Markers are read once per item.** When a player starts a movie or an episode, PlexEx reads the markers and the media details of that item from the Plex server, and keeps them for later playbacks:
+
+- The last 256 items are kept until PlexEx is reloaded.
+- An item Plex had no markers for is read again the next time it is played, so markers Plex detects later are picked up.
+- If Plex cannot be read, PlexEx tries again after a minute.
+
+**The Plex Pass status is polled once per hour.** The poll reads the status from the Plex server and the account details from plex.tv. It also runs when PlexEx is set up or reloaded, and at once when the server is removed from the official Plex integration. The same poll is the connection check that raises and withdraws the repair issues.
+
+Everything else is read at the moment it is needed:
+
+- `plexex.search` and `plexex.mark` call the Plex server when the action runs. `plexex.skip_marker` makes no Plex request of its own: it uses the markers already read and lets the official Plex integration seek.
+- The address and the token are taken from the official Plex integration for every request, so a change made there applies at once.
+- A **Playback event** entity for a new player appears as soon as the official Plex integration adds the media player, and is removed with it.
+
+## Supported Plex servers and players
+
+### Plex servers
+
+PlexEx works with every Plex Media Server that is set up in the official Plex integration, and has no requirements of its own for the server. It uses the address and the token the official integration stores, so a server that works there works in PlexEx.
+
+- **Markers** exist only where Plex created them. Intro and credits detection need Plex Pass and run as part of Plex's library analysis, unless they are turned off in the settings of the Plex server.
+- **A server without a token**, such as a local server that is not signed in to a Plex account, is supported. The **Plex Pass** sensor then has no account details.
+- **Not supported:** a Plex server that is not set up in the official Plex integration, and media servers other than Plex.
+
+### Plex players
+
+Marker and playback events, the triggers and the **Playback event** entities work with every Plex app the official Plex integration creates a media player for, as long as that media player reports the item it plays and its position. Apps that have no device of their own in the official integration, such as Plex Web, are followed too; their **Playback event** entity is on the PlexEx device of the server.
+
+`plexex.skip_marker` also needs the app to accept a seek sent by the official Plex integration. This is what was found in testing:
+
+<table>
+  <thead>
+    <tr>
+      <th>Plex app</th>
+      <th>Platform</th>
+      <th>Remote seek</th>
+      <th>Test status</th>
+    </tr>
+  </thead>
+  <tbody>
+   <tr>
+      <th>
+         Plex on Web 
+      </th>
+      <td></td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+   </tr>
+    <tr>
+      <th rowspan="3">Plex for Google TV</th>
+      <td>Android TV</td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>Fire TV</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr><td>NVIDIA SHIELD</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr>
+      <th rowspan="2">Plex Desktop</th>
+      <td>Windows</td>
+      <td style="text-align: center;">❌</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+    <tr>
+      <th rowspan="2">Plex HTPC</th>
+      <td>Windows</td>
+      <td style="text-align: center;">✅</td>
+      <td>Tested</td>
+    </tr>
+    <tr><td>MacOS</td><td style="text-align: center;">❔</td><td>Not tested</td></tr>
+   <tr>
+      <th>
+         Other platforms 
+      </th>
+      <td></td>
+      <td style="text-align: center;">❔</td>
+      <td>Not tested</td>
+   </tr>
+  </tbody>
+</table>
+
+Marker and playback events do not depend on remote seeking.
+
+## Known limitations
+
+**Markers and playback events**
+
+- Only movies and TV episodes are followed. Music, clips, live TV and other media report nothing.
+- PlexEx reports the markers Plex created and does not detect any itself. Intro and credits detection are Plex Pass features, so without Plex Pass, or for an item Plex has not analyzed, there are no marker events.
+- Markers of an item are read once and then cached. If Plex changes the markers of an item that already had some, PlexEx keeps the old ones until it is reloaded. An item that had no markers is read again the next time it is played.
+- The playback position is an estimate: PlexEx takes the last position a player reported, counts on from there and checks once per second. An event can be about a second late, and a seek or a pause is only noticed once the player reports it.
+- Seeking over a whole marker, or backward into one, fires nothing.
+- A playback that is already running when PlexEx starts reports only its stop.
+- Trigger offsets are limited to five minutes before or after a marker.
+- The media details describe the first version of an item in the library and the audio stream Plex selects for it. They do not show which version or audio track a player chose, or what a transcode delivers.
+
+**Players**
+
+- Only players that the official Plex integration creates a media player for are followed.
+- `plexex.skip_marker` needs a player that supports remote seeking. Support varies by Plex app; see [Supported Plex servers and players](#supported-plex-servers-and-players).
+
+**Plex server and account**
+
+- PlexEx has no connection of its own. It needs the official Plex integration and works with the servers set up there.
+- If the Plex server goes down while the official Plex integration stays loaded, the **Playback event** entities stay available. Only the **Plex Pass** sensor shows it, at its next hourly poll.
+- The Plex Pass status is read once per hour, so a change shows up to an hour late. The username and subscription details come from plex.tv and are empty when the server's token cannot be used there.
+- `plexex.mark` changes the watched state for the Plex account whose token the official Plex integration uses. Other users of the server are not affected.
+- `plexex.search` searches by title only.
+
+**Language**
+
+- PlexEx is translated into English only.
+
+## Troubleshooting
+
+### PlexEx shows "Failed setup, will retry"
+
+PlexEx connects to the Plex server before it loads. While that fails, Home Assistant retries on its own, and the entry shows the reason:
+
+- **The Plex server could not be reached or answered with an error.** The server is off, or Home Assistant cannot reach it at the address the official Plex integration uses. Nothing has to be done in PlexEx: it loads once the server answers.
+- **The Plex server rejected the token.** Re-authenticate the server in the official Plex integration. PlexEx uses the new token on its own.
+- **The Plex server is not configured in the official Plex integration.** The server was removed there. Add it again, or delete the PlexEx entry if you no longer use the server.
+
+For the last two, PlexEx also raises an issue under **Settings → System → Repairs**. The issue goes away once the problem is solved.
+
+### No events for a movie or an episode
+
+- **Plex has no markers for it.** PlexEx only reports markers Plex created. Intro and credits detection are Plex Pass features and run when Plex analyzes the library. An item without markers is read again the next time it is played, so markers Plex adds later are picked up.
+- **It is not a movie or an episode.** Music, clips and other media report nothing.
+- **It was already playing when PlexEx started.** Such a playback reports only its stop, and only the markers it enters from then on.
+- **The marker was skipped by seeking.** Seeking over a whole marker, or backward into one, fires nothing.
+- **The player does not report a position.** Events follow the media players of the official Plex integration. While playing, the media player needs the `media_content_id` and `media_position` attributes; check them under **Developer tools → States**.
+- **The trigger targets another player.** A trigger or a **Playback event** entity of one player ignores the others.
+
+### Events arrive late
+
+- PlexEx estimates the position between the updates a player sends and checks it once per second, so an event can be about a second late. Use a negative trigger offset to act ahead of a marker.
+- `playback_started` waits until PlexEx has read the item from Plex. If Plex cannot be reached at that moment, PlexEx tries again after a minute.
+
+### Entities are unavailable
+
+- **Playback event** entities are unavailable while the official Plex integration is not loaded for the server, for example while it is disabled, reloading, or failing its own setup. Solve it there.
+- The **Plex Pass** sensor is unavailable after an hourly poll failed, and returns with the next successful one. Reload PlexEx to check right away.
+
+### An action fails
+
+- **`plexex.skip_marker` says the player is not playing inside a marker.** This is expected when there is nothing to skip. If the action succeeds but the player does not move, the player does not support remote seeking; see [Supported Plex servers and players](#supported-plex-servers-and-players).
+- **More than one PlexEx connection is configured.** Set the **Server** field of the action.
+- **The Plex library has no item with the rating key.** Use a `ratingKey` returned by `plexex.search`.
+- **The Plex server could not be reached, or rejected the token.** See the setup section above.
+
+### Debug logging and diagnostics
+
+To see what PlexEx does, open **Settings → Devices & services → PlexEx**, open the three-dot menu and select **Enable debug logging**. Reproduce the problem, then disable it again to download the log. Debug logging can also be turned on in `configuration.yaml`:
+
+```yaml
+logger:
+  logs:
+    custom_components.plexex: debug
+```
+
+With it on, the log shows when markers cannot be read from the Plex server and when they can be read again, each once.
+
+For a snapshot of what PlexEx knows, open the three-dot menu of the server's entry and select **Download diagnostics**. The file shows the state of the entry and of the official Plex entry, the Plex Pass data, the players PlexEx follows, and the items and markers it has cached. The token, the server address, the Plex username, titles and file paths are redacted.
+
+Attach the log and the diagnostics when you report a problem at <https://github.com/Scogun/PlexEx/issues>.
+
 ## Removing PlexEx
 
 PlexEx is removed like any other integration. Nothing has to be undone on the Plex server or in the official Plex integration.
@@ -451,7 +582,6 @@ Automations and scripts that use `plexex.*` actions or triggers, `plexex_*` even
 ## Technical notes
 
 - PlexAPI network calls run in Home Assistant's executor, not in the event loop.
-- Markers are cached per item until the cache is full. An item Plex had no markers for is read again the next time it is played, so markers Plex detects later are picked up without a restart. If Plex cannot be read, PlexEx tries again after a minute.
 - `plexex.search` covers movies, shows, seasons, and episodes. Marker and playback events cover movies and TV episodes.
 - PlexEx creates one diagnostic binary sensor for each configured Plex server.
 - PlexAPI is supplied by the official Plex integration dependency; PlexEx does not install a second version.

@@ -52,7 +52,11 @@ class PlexCapabilitiesCoordinator(
             connection = resolve_plex_connection(self.hass, self._entry_id)
         except HomeAssistantError as err:
             # The linked server is missing from the official Plex integration.
-            raise UpdateFailed(str(err)) from err
+            raise UpdateFailed(
+                translation_domain=err.translation_domain,
+                translation_key=err.translation_key,
+                translation_placeholders=err.translation_placeholders,
+            ) from err
 
         try:
             return await self.hass.async_add_executor_job(
@@ -61,5 +65,5 @@ class PlexCapabilitiesCoordinator(
             )
         except PlexError as err:
             raise UpdateFailed(
-                f"Could not retrieve Plex Pass status: {err.reason}"
+                translation_domain=DOMAIN, translation_key=err.translation_key
             ) from err

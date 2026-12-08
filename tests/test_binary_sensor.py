@@ -92,9 +92,8 @@ async def test_plex_not_answering_is_logged_once_and_so_is_its_return(
     await _async_wait_for_hourly_refresh(hass, freezer)
     await _async_wait_for_hourly_refresh(hass, freezer)
 
-    assert caplog.text.count("Could not retrieve Plex Pass status") == 1
     # The reason is logged in PlexEx's own words, never as the error text.
-    assert "could not be reached" in caplog.text
+    assert caplog.text.count("The Plex server could not be reached") == 1
     assert "secret-token" not in caplog.text
     assert "recovered" not in caplog.text
 

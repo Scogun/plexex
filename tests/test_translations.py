@@ -1,12 +1,13 @@
 """Tests that the translations and icons cover what the entities show."""
 import json
 from pathlib import Path
+import re
 
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.plexex.const import DOMAIN, PLAYBACK_EVENT_TYPES
 
-from tests.common import add_plex_player, async_setup_plexex
+from tests.common import EXCEPTIONS, add_plex_player, async_setup_plexex
 
 INTEGRATION = Path(__file__).parent.parent / "custom_components" / DOMAIN
 TRANSLATIONS = json.loads((INTEGRATION / "translations" / "en.json").read_text())[
@@ -58,3 +59,12 @@ def test_every_event_type_is_named_for_both_kinds_of_event_entity():
 
     assert set(server["event_type"]["state"]) == set(PLAYBACK_EVENT_TYPES)
     assert player == server
+
+
+def test_every_error_message_is_translated_and_none_is_left_over():
+    sources = "".join(path.read_text() for path in INTEGRATION.glob("*.py"))
+
+    raised = set(re.findall(r'\btranslation_key\s?=\s?"(\w+)"', sources))
+    assert raised
+    assert raised <= set(EXCEPTIONS)
+    assert {key for key in EXCEPTIONS if f'"{key}"' in sources} == set(EXCEPTIONS)

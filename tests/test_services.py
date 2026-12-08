@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import probatio
 import pytest
@@ -26,6 +26,7 @@ from custom_components.plexex.plex_client import (
 
 from tests.common import (
     add_plex_player,
+    assert_error,
     async_set_playback,
     async_setup_plexex,
     media_markers,
@@ -142,13 +143,17 @@ async def test_skip_marker_fails_when_no_matching_marker_is_active(
     )
     services_module.async_register_services(hass)
 
-    with pytest.raises(ServiceValidationError, match="not playing inside"):
+    with pytest.raises(ServiceValidationError) as raised:
         await hass.services.async_call(
             DOMAIN,
             SERVICE_SKIP_MARKER,
             {"entity_id": "media_player.living_room", "markers": ["intro"]},
             blocking=True,
         )
+
+    assert_error(
+        raised.value, "not_in_selected_marker", entity_id="media_player.living_room"
+    )
 
     get_current_marker.assert_called_once_with(
         "media_player.living_room", ["intro"]
@@ -198,7 +203,7 @@ async def test_search_service_rejects_unknown_type(hass, plex_calls):
 
 
 async def test_search_service_rejects_blank_title(hass, plex_calls):
-    with pytest.raises(ServiceValidationError, match="title cannot be empty"):
+    with pytest.raises(ServiceValidationError) as raised:
         await hass.services.async_call(
             DOMAIN,
             SERVICE_SEARCH,
@@ -207,12 +212,13 @@ async def test_search_service_rejects_blank_title(hass, plex_calls):
             return_response=True,
         )
 
+    assert_error(raised.value, "empty_title", media_type="movie")
     plex_calls.assert_not_awaited()
 
 
 PLEX_FAILURES = [
-    (CannotConnect("secret-token in the message"), "could not be reached"),
-    (InvalidAuth("secret-token in the message"), "rejected the token"),
+    (CannotConnect("secret-token in the message"), "cannot_connect"),
+    (InvalidAuth("secret-token in the message"), "invalid_auth"),
 ]
 
 
@@ -222,7 +228,7 @@ async def test_search_service_reports_why_plex_failed(
 ):
     plex_calls.side_effect = error
 
-    with pytest.raises(HomeAssistantError, match="Plex movie search failed") as raised:
+    with pytest.raises(HomeAssistantError) as raised:
         await hass.services.async_call(
             DOMAIN,
             SERVICE_SEARCH,
@@ -233,7 +239,7 @@ async def test_search_service_reports_why_plex_failed(
 
     # The reason is reported in PlexEx's own words, never as the error text.
     assert not isinstance(raised.value, ServiceValidationError)
-    assert reason in str(raised.value)
+    assert_error(raised.value, reason)
     assert "secret-token" not in str(raised.value)
     assert "secret-token" not in caplog.text
 
@@ -252,7 +258,7 @@ async def test_search_service_does_not_blame_plex_for_other_errors(hass, plex_ca
 
 
 async def test_mark_service_rejects_missing_rating_key(hass, plex_calls):
-    with pytest.raises(ServiceValidationError, match="rating_key cannot be empty"):
+    with pytest.raises(ServiceValidationError) as raised:
         await hass.services.async_call(
             DOMAIN,
             SERVICE_MARK,
@@ -260,6 +266,7 @@ async def test_mark_service_rejects_missing_rating_key(hass, plex_calls):
             blocking=True,
         )
 
+    assert_error(raised.value, "empty_rating_key")
     plex_calls.assert_not_awaited()
 
 
@@ -267,9 +274,7 @@ async def test_mark_service_rejects_missing_rating_key(hass, plex_calls):
 async def test_mark_service_reports_why_plex_failed(hass, plex_calls, error, reason):
     plex_calls.side_effect = error
 
-    with pytest.raises(
-        HomeAssistantError, match="Could not mark Plex item as watched"
-    ) as raised:
+    with pytest.raises(HomeAssistantError) as raised:
         await hass.services.async_call(
             DOMAIN,
             SERVICE_MARK,
@@ -278,16 +283,14 @@ async def test_mark_service_reports_why_plex_failed(hass, plex_calls, error, rea
         )
 
     assert not isinstance(raised.value, ServiceValidationError)
-    assert reason in str(raised.value)
+    assert_error(raised.value, reason)
     assert "secret-token" not in str(raised.value)
 
 
 async def test_mark_service_rejects_a_rating_key_plex_does_not_know(hass, plex_calls):
     plex_calls.side_effect = ItemNotFound("secret-token in the message")
 
-    with pytest.raises(
-        ServiceValidationError, match="no item with the rating key 1234"
-    ) as raised:
+    with pytest.raises(ServiceValidationError) as raised:
         await hass.services.async_call(
             DOMAIN,
             SERVICE_MARK,
@@ -295,6 +298,7 @@ async def test_mark_service_rejects_a_rating_key_plex_does_not_know(hass, plex_c
             blocking=True,
         )
 
+    assert_error(raised.value, "item_not_found", rating_key="1234")
     assert "secret-token" not in str(raised.value)
 
 
@@ -308,6 +312,32 @@ async def test_mark_service_does_not_blame_plex_for_other_errors(hass, plex_call
             {"rating_key": 1234, "status": "watched"},
             blocking=True,
         )
+
+
+async def test_failed_action_shows_the_translated_message(
+    hass, plex_entry, fake_plex
+):
+    """With PlexEx set up for real, an error shows its English text."""
+    await async_setup_plexex(hass, plex_entry)
+
+    with (
+        patch(
+            "custom_components.plexex.services.search",
+            side_effect=InvalidAuth("secret-token in the message"),
+        ),
+        pytest.raises(HomeAssistantError) as raised,
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SEARCH,
+            {"type": "movie", "title": "Arrival"},
+            blocking=True,
+            return_response=True,
+        )
+
+    assert str(raised.value) == (
+        "The Plex server rejected the token stored by the official Plex integration"
+    )
 
 
 async def test_skip_marker_without_markers_looks_for_any_marker(
@@ -324,7 +354,7 @@ async def test_skip_marker_without_markers_looks_for_any_marker(
     )
     services_module.async_register_services(hass)
 
-    with pytest.raises(ServiceValidationError, match="not playing inside a marker"):
+    with pytest.raises(ServiceValidationError) as raised:
         await hass.services.async_call(
             DOMAIN,
             SERVICE_SKIP_MARKER,
@@ -332,13 +362,17 @@ async def test_skip_marker_without_markers_looks_for_any_marker(
             blocking=True,
         )
 
+    assert_error(raised.value, "not_in_marker", entity_id="media_player.living_room")
     get_current_marker.assert_called_once_with("media_player.living_room", [])
 
 
 async def test_skip_marker_finds_the_marker_a_player_is_really_in(
     hass, plex_entry, fake_plex
 ):
-    """Run the action against the real playback monitor, not a stand-in."""
+    """Run the action against the real playback monitor, not a stand-in.
+
+    With PlexEx set up for real, the errors also show their English text.
+    """
     fake_plex.markers[123] = media_markers(123)  # An intro from 0:10 to 0:40.
     player = add_plex_player(hass, plex_entry, "living_room")
     await async_setup_plexex(hass, plex_entry)

@@ -6,6 +6,8 @@ from custom_components.plexex.common import get_plex_entry, resolve_plex_connect
 from custom_components.plexex.const import DOMAIN
 from custom_components.plexex.models import PlexConnection
 
+from tests.common import assert_error
+
 async def test_plexex_config(hass, plex_entry):
     plexex_entry = MockConfigEntry(
         domain=DOMAIN,
@@ -36,5 +38,7 @@ async def test_resolve_connection_needs_a_matching_plexex_entry(
         # An entry of another server does not stand in for the one asked for.
         MockConfigEntry(domain=DOMAIN, unique_id=plex_entry.unique_id).add_to_hass(hass)
 
-    with pytest.raises(ServiceValidationError, match="No matching PlexEx connection"):
+    with pytest.raises(ServiceValidationError) as raised:
         resolve_plex_connection(hass, server)
+
+    assert_error(raised.value, "server_not_found")

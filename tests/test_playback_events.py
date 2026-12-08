@@ -160,7 +160,7 @@ async def test_plex_not_answering_is_logged_once_and_so_is_its_return(
 
     assert caplog.text.count("Markers cannot be read from") == 1
     # The reason is logged in PlexEx's own words, never as the error text.
-    assert "PlexEx (Test Plex Server): the Plex server could not be" in caplog.text
+    assert "PlexEx (Test Plex Server): The Plex server could not be" in caplog.text
     assert "secret-token" not in caplog.text
     assert "Markers can be read from" not in caplog.text
 

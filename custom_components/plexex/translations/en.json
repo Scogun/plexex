@@ -80,6 +80,41 @@
       }
     }
   },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "The Plex server could not be reached or answered with an error."
+    },
+    "invalid_auth": {
+      "message": "The Plex server rejected the token stored by the official Plex integration."
+    },
+    "item_not_found": {
+      "message": "The Plex library has no item with the rating key {rating_key}."
+    },
+    "empty_title": {
+      "message": "The {media_type} title cannot be empty."
+    },
+    "empty_rating_key": {
+      "message": "The rating key cannot be empty."
+    },
+    "not_in_marker": {
+      "message": "{entity_id} is not playing inside a marker."
+    },
+    "not_in_selected_marker": {
+      "message": "{entity_id} is not playing inside one of the selected markers."
+    },
+    "server_not_specified": {
+      "message": "More than one PlexEx connection is configured. Specify the server."
+    },
+    "server_not_found": {
+      "message": "No matching PlexEx connection is configured. Add PlexEx and select an existing server of the official Plex integration."
+    },
+    "plex_server_missing": {
+      "message": "The Plex server linked to this PlexEx connection is not configured in the official Plex integration. Add the server there, or remove this PlexEx entry and add it again."
+    },
+    "plex_server_without_url": {
+      "message": "The official Plex integration has no address stored for this Plex server."
+    }
+  },
   "triggers": {
     "intro_started": {
       "name": "Plex intro started",

@@ -67,6 +67,9 @@ async def test_setup_is_retried_until_plex_can_be_reached(
     await hass.async_block_till_done()
 
     assert plexex_entry.state is ConfigEntryState.SETUP_RETRY
+    assert plexex_entry.reason == (
+        "The Plex server could not be reached or answered with an error"
+    )
     assert not hass.states.async_entity_ids("binary_sensor")
     assert not hass.states.async_entity_ids("event")
 

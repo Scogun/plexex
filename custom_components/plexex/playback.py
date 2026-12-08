@@ -20,6 +20,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.translation import async_get_exception_message
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
@@ -283,7 +284,10 @@ class PlexPlaybackMonitor:
                 _LOGGER.info(
                     "Markers cannot be read from %s: %s",
                     self._entry.title,
-                    err.reason if isinstance(err, PlexError) else err,
+                    # Logged in English, like every exception message.
+                    async_get_exception_message(DOMAIN, err.translation_key)
+                    if isinstance(err, PlexError)
+                    else err,
                 )
             self._async_retry_later(rating_key, now)
             return

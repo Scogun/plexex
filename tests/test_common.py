@@ -42,3 +42,13 @@ async def test_resolve_connection_needs_a_matching_plexex_entry(
         resolve_plex_connection(hass, server)
 
     assert_error(raised.value, "server_not_found")
+
+
+async def test_resolve_connection_needs_the_server_in_the_plex_integration(hass):
+    plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id="removed-plex-server")
+    plexex_entry.add_to_hass(hass)
+
+    with pytest.raises(ServiceValidationError) as raised:
+        resolve_plex_connection(hass, plexex_entry.entry_id)
+
+    assert_error(raised.value, "plex_server_missing")

@@ -34,8 +34,9 @@ from .const import (
     PLAYBACK_STARTED,
     PLAYBACK_STOPPED,
 )
+from .issues import ISSUE_INVALID_AUTH, async_create_issue, async_delete_issue
 from .models import Marker, MediaMarkers, PlexExConfigEntry
-from .plex_client import ItemNotFound, PlexError, get_markers
+from .plex_client import InvalidAuth, ItemNotFound, PlexError, get_markers
 
 _LOGGER = logging.getLogger(__name__)
 MARKER_CACHE_SIZE = 256
@@ -279,6 +280,9 @@ class PlexPlaybackMonitor:
             self._async_retry_later(rating_key, now)
             return
         except (PlexError, HomeAssistantError) as err:
+            if isinstance(err, InvalidAuth):
+                # Not left to the hourly poll of the Plex Pass status.
+                async_create_issue(self.hass, self._entry, ISSUE_INVALID_AUTH)
             if self._plex_available:
                 self._plex_available = False
                 _LOGGER.info(
@@ -308,6 +312,7 @@ class PlexPlaybackMonitor:
     @callback
     def _async_plex_answered(self) -> None:
         """Log once that Plex can be read again after it could not."""
+        async_delete_issue(self.hass, self._entry, ISSUE_INVALID_AUTH)
         if not self._plex_available:
             self._plex_available = True
             _LOGGER.info("Markers can be read from %s again", self._entry.title)

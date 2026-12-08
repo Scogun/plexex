@@ -5,6 +5,7 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
 from .coordinator import PlexCapabilitiesCoordinator
+from .issues import async_delete_issues
 from .models import PlexExConfigEntry, PlexExData
 from .playback import PlexPlaybackMonitor
 from .services import async_register_services
@@ -49,7 +50,18 @@ async def async_unload_entry(
         entry: PlexExConfigEntry,
 ) -> bool:
     """Unload PlexEx config entry."""
-    return await hass.config_entries.async_unload_platforms(
+    unloaded = await hass.config_entries.async_unload_platforms(
         entry,
         PLATFORMS,
     )
+    if unloaded:
+        async_delete_issues(hass, entry)
+    return unloaded
+
+
+async def async_remove_entry(
+        hass: HomeAssistant,
+        entry: PlexExConfigEntry,
+) -> None:
+    """Withdraw the issues of a deleted entry, also one that never loaded."""
+    async_delete_issues(hass, entry)

@@ -115,6 +115,16 @@
       "message": "The official Plex integration has no address stored for this Plex server."
     }
   },
+  "issues": {
+    "invalid_auth": {
+      "title": "{name}: the Plex server rejected the token",
+      "description": "PlexEx uses the token that the official Plex integration stores for this Plex server, and the server no longer accepts it. Until this is solved, PlexEx cannot read the server.\n\nTo solve it, re-authenticate the server in the official Plex integration under **Settings → Devices & services**. PlexEx uses the new token on its own, and this issue then goes away."
+    },
+    "plex_server_missing": {
+      "title": "{name}: the Plex server is missing from the official Plex integration",
+      "description": "PlexEx works through the official Plex integration, and the Plex server of this PlexEx entry is no longer set up there. Until this is solved, PlexEx cannot read the server.\n\nTo solve it, add the server to the official Plex integration again. If you no longer use the server, delete this PlexEx entry instead."
+    }
+  },
   "triggers": {
     "intro_started": {
       "name": "Plex intro started",

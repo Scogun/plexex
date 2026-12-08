@@ -55,6 +55,24 @@ async def test_setup_is_retried_while_the_plex_entry_is_missing(hass, fake_plex)
     assert plexex_entry.state is ConfigEntryState.SETUP_RETRY
 
 
+async def test_setup_is_retried_while_the_plex_entry_has_no_address(
+    hass, plex_entry, fake_plex
+):
+    hass.config_entries.async_update_entry(
+        plex_entry, data={"server": "Test Plex Server", "server_config": {}}
+    )
+    plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id=plex_entry.unique_id)
+    plexex_entry.add_to_hass(hass)
+
+    assert not await hass.config_entries.async_setup(plexex_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert plexex_entry.state is ConfigEntryState.SETUP_RETRY
+    assert plexex_entry.reason == (
+        "The official Plex integration has no address stored for this Plex server"
+    )
+
+
 async def test_setup_is_retried_until_plex_can_be_reached(
     hass, freezer, plex_entry, fake_plex
 ):

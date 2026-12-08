@@ -11,10 +11,16 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
-from .common import resolve_plex_connection
+from .common import get_plex_entry, plex_connection
 from .const import DOMAIN
+from .issues import (
+    ISSUE_INVALID_AUTH,
+    ISSUE_PLEX_SERVER_MISSING,
+    async_create_issue,
+    async_delete_issue,
+)
 from .models import PlexCapabilities, PlexExConfigEntry
-from .plex_client import PlexError, get_capabilities
+from .plex_client import InvalidAuth, PlexError, get_capabilities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,7 +38,7 @@ class PlexCapabilitiesCoordinator(
             entry: PlexExConfigEntry,
     ) -> None:
         """Initialize the coordinator."""
-        self._entry_id = entry.entry_id
+        self._entry = entry
 
         super().__init__(
             hass,
@@ -47,23 +53,36 @@ class PlexCapabilitiesCoordinator(
 
         The first fetch is also the connection test of the config entry: while
         it fails, Home Assistant keeps retrying the setup.
+
+        A failure only the user can solve is also raised as a repair issue,
+        which is withdrawn as soon as a fetch shows the problem is gone.
         """
+        plex_entry = get_plex_entry(self.hass, self._entry)
+        if plex_entry is None:
+            async_create_issue(self.hass, self._entry, ISSUE_PLEX_SERVER_MISSING)
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="plex_server_missing"
+            )
+        async_delete_issue(self.hass, self._entry, ISSUE_PLEX_SERVER_MISSING)
+
         try:
-            connection = resolve_plex_connection(self.hass, self._entry_id)
+            connection = plex_connection(plex_entry)
         except HomeAssistantError as err:
-            # The linked server is missing from the official Plex integration.
             raise UpdateFailed(
                 translation_domain=err.translation_domain,
                 translation_key=err.translation_key,
-                translation_placeholders=err.translation_placeholders,
             ) from err
 
         try:
-            return await self.hass.async_add_executor_job(
+            capabilities = await self.hass.async_add_executor_job(
                 get_capabilities,
                 connection,
             )
         except PlexError as err:
+            if isinstance(err, InvalidAuth):
+                async_create_issue(self.hass, self._entry, ISSUE_INVALID_AUTH)
             raise UpdateFailed(
                 translation_domain=DOMAIN, translation_key=err.translation_key
             ) from err
+        async_delete_issue(self.hass, self._entry, ISSUE_INVALID_AUTH)
+        return capabilities

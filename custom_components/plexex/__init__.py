@@ -1,9 +1,16 @@
 """PlexEx custom integration."""
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+)
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.const import Platform
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN
+from .common import get_plex_entry
+from .const import DOMAIN, PLEX_DOMAIN
 from .coordinator import PlexCapabilitiesCoordinator
 from .issues import async_delete_issues
 from .models import PlexExConfigEntry, PlexExData
@@ -41,6 +48,37 @@ async def async_setup_entry(
         PLATFORMS,
     )
     monitor.start()
+
+    @callback
+    def async_plex_entry_changed(
+        change: ConfigEntryChange, changed_entry: ConfigEntry
+    ) -> None:
+        """Follow the server leaving the official Plex integration or returning."""
+        if (
+            changed_entry.domain != PLEX_DOMAIN
+            or changed_entry.unique_id != entry.unique_id
+        ):
+            return
+        if change is ConfigEntryChange.REMOVED:
+            # Reports the missing server now, not at the next hourly poll.
+            entry.async_create_background_task(
+                hass,
+                coordinator.async_request_refresh(),
+                name=f"{DOMAIN}_refresh_after_plex_entry_removed",
+            )
+        elif (
+            change is ConfigEntryChange.ADDED
+            and get_plex_entry(hass, entry) is changed_entry
+        ):
+            # The server came back as a new entry with new media players.
+            # Everything PlexEx follows belongs to the old one, so start over.
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    entry.async_on_unload(
+        async_dispatcher_connect(
+            hass, SIGNAL_CONFIG_ENTRY_CHANGED, async_plex_entry_changed
+        )
+    )
 
     return True
 

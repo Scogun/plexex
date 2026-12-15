@@ -4,9 +4,14 @@ import pytest
 from aiohttp import FormData
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.const import CONF_WEBHOOK_ID
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import async_capture_events
 
-from custom_components.plexex.const import PLAYBACK_EVENT_TYPES, WEBHOOK_EVENT_TYPES
+from custom_components.plexex.const import (
+    DOMAIN,
+    PLAYBACK_EVENT_TYPES,
+    WEBHOOK_EVENT_TYPES,
+)
 from custom_components.plexex.diagnostics import async_get_config_entry_diagnostics
 from custom_components.plexex.models import WebhookEvent
 from custom_components.plexex.webhook import parse_webhook
@@ -222,6 +227,27 @@ async def test_webhook_of_the_server_fires_an_event(
             "player_name": "Plex Web (Safari)",
         }
     ]
+
+
+async def test_webhook_of_the_server_shows_on_the_webhook_event_entity(
+    hass, hass_client_no_auth, plex_entry, fake_plex
+):
+    entry = await async_setup_plexex(hass, plex_entry)
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "event", DOMAIN, f"{entry.entry_id}_webhook_event"
+    )
+
+    await post_webhook(
+        hass,
+        hass_client_no_auth,
+        entry,
+        plex_form(payload("media.rate", MOVIE, rating=8)),
+    )
+
+    attributes = hass.states.get(entity_id).attributes
+    assert attributes["event_type"] == "media_rated"
+    assert attributes["title"] == "Big Buck Bunny"
+    assert attributes["rating"] == 8
 
 
 async def test_each_entry_reports_only_the_webhooks_of_its_own_server(

@@ -11,6 +11,9 @@
       },
       "player_playback_event": {
         "default": "mdi:movie-play"
+      },
+      "webhook_event": {
+        "default": "mdi:webhook"
       }
     }
   },

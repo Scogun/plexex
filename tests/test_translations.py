@@ -5,7 +5,11 @@ import re
 
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.plexex.const import DOMAIN, PLAYBACK_EVENT_TYPES
+from custom_components.plexex.const import (
+    DOMAIN,
+    PLAYBACK_EVENT_TYPES,
+    WEBHOOK_EVENT_TYPES,
+)
 
 from tests.common import EXCEPTIONS, add_plex_player, async_setup_plexex
 
@@ -27,8 +31,8 @@ async def test_every_entity_is_named_and_given_an_icon_by_its_translation_key(
         er.async_get(hass), plexex_entry.entry_id
     )
 
-    # The sensor, the server-wide event entity and one for each player.
-    assert len(entities) == 4
+    # The sensor, the two server-wide event entities and one for each player.
+    assert len(entities) == 5
     for entity in entities:
         assert "name" in TRANSLATIONS[entity.domain][entity.translation_key]
         assert "default" in ICONS[entity.domain][entity.translation_key]
@@ -59,6 +63,12 @@ def test_every_event_type_is_named_for_both_kinds_of_event_entity():
 
     assert set(server["event_type"]["state"]) == set(PLAYBACK_EVENT_TYPES)
     assert player == server
+
+
+def test_every_webhook_event_type_is_named():
+    webhook = TRANSLATIONS["event"]["webhook_event"]["state_attributes"]
+
+    assert set(webhook["event_type"]["state"]) == set(WEBHOOK_EVENT_TYPES)
 
 
 def test_every_error_message_is_translated_and_none_is_left_over():

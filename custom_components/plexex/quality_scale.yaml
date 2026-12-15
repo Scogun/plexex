@@ -85,8 +85,8 @@ rules:
   entity-device-class:
     status: exempt
     comment: >-
-      No binary sensor or event device class fits a subscription status or a
-      playback marker.
+      No binary sensor or event device class fits a subscription status, a
+      playback marker or a webhook of the server.
   entity-disabled-by-default:
     status: exempt
     comment: PlexEx has no noisy or rarely used entities.

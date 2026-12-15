@@ -59,6 +59,22 @@
           }
         }
       },
+      "webhook_event": {
+        "name": "Webhook event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "library_item_added": "Library item added",
+              "library_item_on_deck": "Library item on deck",
+              "media_watched": "Media watched",
+              "media_rated": "Media rated",
+              "database_backup_completed": "Database backup completed",
+              "database_corrupted": "Database corrupted",
+              "device_added": "Device added"
+            }
+          }
+        }
+      },
       "player_playback_event": {
         "name": "{player} playback event",
         "state_attributes": {

@@ -393,6 +393,36 @@ async def test_diagnostics_hide_the_webhook_address(hass, plex_entry, fake_plex)
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
 
     assert diagnostics["entry"]["data"] == {CONF_WEBHOOK_ID: REDACTED}
+    assert diagnostics["webhook"] == {"obstacle": None, "added": True, "failure": None}
+    assert entry.data[CONF_WEBHOOK_ID] not in json.dumps(diagnostics, default=str)
+
+
+async def test_diagnostics_say_why_webhooks_are_off(hass, plex_entry, fake_plex):
+    fake_plex.capabilities = replace(fake_plex.capabilities, plex_pass_active=False)
+    entry = await async_setup_plexex(hass, plex_entry)
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+
+    assert diagnostics["webhook"] == {
+        "obstacle": "Plex sends webhooks only with a Plex Pass",
+        "added": False,
+        "failure": None,
+    }
+
+
+async def test_diagnostics_say_why_the_address_is_not_on_the_plex_account(
+    hass, plex_entry, fake_plex
+):
+    fake_plex.webhook_error = CannotConnect("secret-token in the message")
+    entry = await async_setup_plexex(hass, plex_entry)
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+
+    assert diagnostics["webhook"] == {
+        "obstacle": None,
+        "added": False,
+        "failure": "The Plex server could not be reached or answered with an error",
+    }
 
 
 HOME_ASSISTANT = "http://homeassistant.local:8123"

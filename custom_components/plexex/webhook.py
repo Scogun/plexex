@@ -202,6 +202,7 @@ def async_setup_webhook(hass: HomeAssistant, entry: PlexExConfigEntry) -> None:
 
         event = parse_webhook(payload)
         if event is None:
+            _LOGGER.debug("Ignoring a Plex webhook PlexEx does not report")
             return
         if event.server_id != entry.unique_id:
             _LOGGER.debug("Ignoring the webhook %s of another server", event.type)
@@ -221,36 +222,34 @@ def async_setup_webhook(hass: HomeAssistant, entry: PlexExConfigEntry) -> None:
     entry.async_on_unload(lambda: async_unregister(hass, webhook_id))
 
     coordinator = entry.runtime_data.coordinator
-    added = False
-    failing = False
+    status = entry.runtime_data.webhook
     obstacle: str | None = None
 
     async def async_add_to_plex_account() -> None:
         """Add the address to the Plex account, so that Plex sends webhooks."""
-        nonlocal added, failing
         try:
             # Plex sends from the server itself, which is at home most often.
             url = async_generate_url(hass, webhook_id, prefer_external=False)
-            added = await _async_set_plex_webhook(hass, entry, url)
+            status.added = await _async_set_plex_webhook(hass, entry, url)
         except NoURLAvailableError:
             reason = "Home Assistant has no address that Plex could use"
         except (PlexError, HomeAssistantError) as err:
             reason = _reason(err)
         else:
-            if failing:
-                failing = False
+            if status.failure is not None:
+                status.failure = None
                 _LOGGER.info(
                     "The webhook of %s can be added to the Plex account again",
                     entry.title,
                 )
             return
-        if not failing:
-            failing = True
+        if status.failure is None:
             _LOGGER.warning(
                 "The webhook of %s cannot be added to the Plex account: %s",
                 entry.title,
                 reason,
             )
+        status.failure = reason
 
     @callback
     def async_add_when_plex_answers() -> None:
@@ -265,7 +264,7 @@ def async_setup_webhook(hass: HomeAssistant, entry: PlexExConfigEntry) -> None:
             return
         if previous is not None:
             _LOGGER.info("Webhooks of %s are on again", entry.title)
-        if not added:
+        if not status.added:
             entry.async_create_background_task(
                 hass,
                 async_add_to_plex_account(),

@@ -1,7 +1,7 @@
 """PlexEx data models."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -15,12 +15,23 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class WebhookStatus:
+    """What became of the webhook address of a loaded PlexEx config entry."""
+
+    # Whether the address is on the Plex account, which makes Plex send.
+    added: bool = False
+    # Why the last attempt to add it failed, if it did.
+    failure: str | None = None
+
+
+@dataclass
 class PlexExData:
     """What a loaded PlexEx config entry keeps while it runs."""
 
     coordinator: PlexCapabilitiesCoordinator
     # Also asked by actions what a player is playing.
     monitor: PlexPlaybackMonitor
+    webhook: WebhookStatus = field(default_factory=WebhookStatus)
 
 
 type PlexExConfigEntry = ConfigEntry[PlexExData]

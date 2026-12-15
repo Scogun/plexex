@@ -6,6 +6,7 @@ rules:
     comment: >-
       Plex Pass status is polled hourly. Playback is not polled: it follows
       the state updates of the media players of the official Plex integration.
+      Webhooks are not polled either: the Plex server sends them.
   brands: done
   common-modules: done
   config-flow: done
@@ -53,8 +54,8 @@ rules:
   reauthentication-flow:
     status: exempt
     comment: >-
-      PlexEx stores no credentials. It uses the token of the official Plex
-      integration, which has its own reauthentication flow.
+      PlexEx stores no Plex credentials. It uses the token of the official
+      Plex integration, which has its own reauthentication flow.
   test-coverage: done
 
   # Gold
@@ -99,7 +100,8 @@ rules:
     status: exempt
     comment: >-
       A PlexEx entry has no settings. It is tied to its server by the server
-      ID, and the connection belongs to the official Plex integration.
+      ID, and the connection belongs to the official Plex integration. The
+      only thing it stores is the ID of its webhook, which it creates itself.
   repair-issues: done
   stale-devices:
     status: done

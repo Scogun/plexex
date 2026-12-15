@@ -62,6 +62,15 @@ class Marker:
         return self.type
 
 
+@dataclass(frozen=True)
+class WebhookEvent:
+    """One Plex webhook that PlexEx reports as an event."""
+
+    type: str
+    server_id: str | None
+    data: dict[str, Any]
+
+
 class AudioChannels(StrEnum):
     """Audio channel layouts, named by full-range and subwoofer channels."""
 

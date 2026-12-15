@@ -40,3 +40,14 @@ PLAYBACK_EVENT_TYPES = (
     f"{PLAYBACK_KIND}_{PLAYBACK_STOPPED}",
 )
 EVENT_PREFIX = f"{DOMAIN}_"
+
+WEBHOOK_EVENTS = {
+    "library.new": "library_item_added",
+    "library.on.deck": "library_item_on_deck",
+    "media.scrobble": "media_watched",
+    "media.rate": "media_rated",
+    "admin.database.backup": "database_backup_completed",
+    "admin.database.corrupted": "database_corrupted",
+    "device.new": "device_added",
+}
+WEBHOOK_EVENT_TYPES = tuple(WEBHOOK_EVENTS.values())

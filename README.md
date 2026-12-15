@@ -9,6 +9,7 @@ PlexEx extends an existing Plex Media Server connection with automation actions 
 - A **Playback event** event entity that reports when playback of a movie or an episode enters or leaves a Plex marker: intro, credits, final credits, or commercial. There is one entity for the whole server and one for each Plex player. Each event type is also fired as a Home Assistant event, for example `plexex_final_credits_started`.
 - Automation triggers for the same events, such as `plexex.final_credits_started`, each with its own target players and a before/after offset.
 - Events and triggers for a player starting or stopping a movie or an episode, with media details such as audio channels, aspect ratio and edition.
+- A **Webhook event** entity, bus events and triggers for what Plex reports through its webhooks: a new library item, an item watched or rated, a database backup, and more. PlexEx sets the webhook up by itself. This needs Plex Pass.
 
 PlexEx reuses the URL and token stored by the official Home Assistant Plex integration. It does not ask for Plex credentials again.
 
@@ -19,12 +20,15 @@ PlexEx reuses the URL and token stored by the official Home Assistant Plex integ
 - **Set the room for a movie.** Dim the lights and close the blinds when a player starts a movie, and undo it when playback has stopped for a while. See [Playback started and stopped](#playback-started-and-stopped).
 - **Match the equipment to the media.** Use the audio channels, the aspect ratio or the edition of what is playing to pick a sound mode or a screen format. See [Media details](#media-details).
 - **Reset the watched state.** Find movies or episodes by title and mark them as unwatched before watching them again, or mark them as watched from an automation. See [Search and mark all matching movies as unwatched](#example-search-and-mark-all-matching-movies-as-unwatched).
+- **Announce new arrivals.** Send a notification when a movie or a new season is added to the library. See [Notify about a new movie](#example-notify-about-a-new-movie).
+- **Keep an eye on the server.** Get told when Plex finds its database corrupted, or when a new device reaches the server. See [Plex webhook events](#plex-webhook-events).
 - **Act only on one room.** Follow a single player or all of them, so an automation runs for the living room and not for a phone. See [React to one player](#react-to-one-player).
 
 ## Requirements
 
 - Home Assistant 2026.11 or newer.
 - The official **Plex Media Server** integration configured with the server.
+- For [Plex webhook events](#plex-webhook-events) only: a Plex Pass, and a server the official integration signed in to with a token.
 
 ## Installation
 
@@ -214,6 +218,8 @@ response_variable: result
 
 The same optional `server` field is available for `plexex.search` and `plexex.mark`. Leave it empty if only one PlexEx connection is configured.
 
+The [webhook triggers](#webhook-triggers) have a `server` field too. There it narrows a trigger to one server; left empty, the trigger follows every server.
+
 ## Plex Pass sensor
 
 Each PlexEx config entry creates a diagnostic binary sensor named **Plex Pass**. It is on when the Plex server reports an active Plex Pass; this is read from the server itself. Its attributes include the Plex username, subscription plan, and subscription features. These come from plex.tv using the server's token and are empty when the token cannot be used there, for example on a local server without a token. Everything is refreshed hourly; see [Data updates](#data-updates).
@@ -394,9 +400,94 @@ The details come from the Plex library. They describe the first version of the i
 - **Other media:** music, clips and anything else that is not a movie or an episode reports nothing.
 - **Reconnects:** if a player drops out for a moment, for example while the official Plex integration reconnects, a stop and a new start are reported. A trigger with `for` rides these out.
 
+## Plex webhook events
+
+Some things never show up on a media player: a new item in the library, an item that counts as watched, a rating, a database backup. Plex reports these through [webhooks](https://support.plex.tv/articles/115002267687-webhooks/), which the Plex server sends to an address of your choice. PlexEx gives Plex such an address in Home Assistant and turns what arrives into events.
+
+Webhooks are a Plex Pass feature.
+
+### How it is set up
+
+There is nothing to configure. When PlexEx loads, it adds its address to the webhooks of the Plex account, next to the ones other tools may have there. You can see it in Plex under **Settings → Webhooks**, as an address that ends in `/api/webhook/` and a long ID.
+
+- **The address is the internal one of Home Assistant**, as set under **Settings → System → Network**, or the address of Home Assistant in your network when none is set. The external address is used only when there is no internal one. The Plex server sends the webhooks itself, so it has to reach Home Assistant there.
+- **Check that this address is reachable from the Plex server.** Home Assistant can choose an address from the wrong network interface, especially when it runs in WSL, Docker, or behind NAT. Set the internal URL under **Settings → System → Network** to an address Plex can reach. If Home Assistant runs behind NAT, such as WSL 2 with NAT networking, forward its HTTP port (8123 by default) from a reachable host address to Home Assistant.
+- **A changed address is replaced.** If the address of Home Assistant changes, PlexEx replaces the old one on the Plex account the next time it loads. Reload PlexEx or restart Home Assistant to apply it.
+- **Deleting the PlexEx entry removes the address** from the Plex account. Disabling or reloading the entry leaves it there.
+- **The address is a secret.** Whoever knows it can send events to PlexEx. It is not written to the log and is redacted in the diagnostics.
+
+Webhooks are off, and the **Webhook event** entity is unavailable, in two cases:
+
+- **The Plex account has no Plex Pass.** The **Plex Pass** sensor shows this. When a Plex Pass starts, webhooks turn on by themselves within an hour.
+- **The official Plex integration has no token for the server.** The webhooks of an account are kept on plex.tv, where PlexEx cannot sign in without a token. Set the server up in the official Plex integration by signing in to Plex to get one.
+
+### Webhook event types
+
+| Event type | Fires when |
+|---|---|
+| `library_item_added` | a new item is added to a library |
+| `library_item_on_deck` | a new item is added that appears on deck |
+| `media_watched` | an item counts as watched while it plays, by default once it is played past 90% |
+| `media_rated` | an item is rated |
+| `database_backup_completed` | a scheduled backup of the Plex database completes |
+| `database_corrupted` | Plex detects corruption in its database |
+| `device_added` | a new device accesses the Plex server |
+
+Plex also sends webhooks when playback starts, pauses, resumes and stops. PlexEx leaves these out: the media players report the same, and with more detail, as [Playback started and stopped](#playback-started-and-stopped).
+
+Every event is available three ways:
+
+- On the **Webhook event** entity of the PlexEx server device. Use it with the **Event received** trigger, like the **Playback event** entity in [React to any player](#react-to-any-player).
+- On the Home Assistant event bus with the `plexex_` prefix, for example `plexex_library_item_added`.
+- As an automation trigger, for example `plexex.library_item_added`.
+
+### Webhook triggers
+
+In the automation editor, add a trigger, search for **Plex** and pick the event. The only option is **Server**, which is needed only to follow one of several servers:
+
+```yaml
+triggers:
+  - trigger: plexex.media_watched
+    options:
+      server: YOUR_PLEXEX_CONFIG_ENTRY_ID
+```
+
+The fields of the [webhook event data](#webhook-event-data) are available on `trigger`, for example `{{ trigger.title }}`, together with `trigger.event` (the event type). To narrow a trigger further, for example to movies or to one library, add a condition on these fields.
+
+### Webhook event data
+
+| Field | Description |
+|---|---|
+| `server` | PlexEx config entry ID (bus event and trigger) |
+| `rating_key` | Plex library item identifier |
+| `media_type` | Type of the item as Plex names it, such as `movie`, `show`, `season` or `episode` |
+| `title` | Title of the item |
+| `show_title`, `season`, `episode` | Show name, season number, and episode number; `null` where they do not apply |
+| `library` | Name of the library the item is in |
+| `rating` | The rating as Plex reports it (`media_rated` only) |
+| `user` | Name of the Plex user the event belongs to, when Plex names one |
+| `player_name` | Player name, when Plex names one |
+
+The events of the server itself, such as `database_backup_completed`, describe no item and carry none of the item fields.
+
+### Example: Notify about a new movie
+
+```yaml
+alias: Announce new Plex movies
+triggers:
+  - trigger: plexex.library_item_added
+conditions:
+  - condition: template
+    value_template: "{{ trigger.media_type == 'movie' }}"
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      message: "{{ trigger.title }} was added to {{ trigger.library }}."
+```
+
 ## Data updates
 
-PlexEx gets its data in three ways.
+PlexEx gets its data in four ways.
 
 **Playback is pushed, not polled.** PlexEx listens to the state updates of the media players of the official Plex integration and never asks Plex which sessions are running. Each update carries the item a player plays and its position. Between two updates PlexEx counts the position on by itself and checks it once per second, which is when marker events and triggers fire.
 
@@ -407,6 +498,8 @@ PlexEx gets its data in three ways.
 - If Plex cannot be read, PlexEx tries again after a minute.
 
 **The Plex Pass status is polled once per hour.** The poll reads the status from the Plex server and the account details from plex.tv. It also runs when PlexEx is set up or reloaded, and at once when the server is removed from the official Plex integration. The same poll is the connection check that raises and withdraws the repair issues.
+
+**Webhooks are pushed by the Plex server.** Plex sends each webhook to Home Assistant when the event happens, and PlexEx fires the event at once. PlexEx contacts plex.tv for this only to put its address on the Plex account: when it loads, and after a failure once at each hourly poll until it succeeds. See [Plex webhook events](#plex-webhook-events).
 
 Everything else is read at the moment it is needed:
 
@@ -421,7 +514,8 @@ Everything else is read at the moment it is needed:
 PlexEx works with every Plex Media Server that is set up in the official Plex integration, and has no requirements of its own for the server. It uses the address and the token the official integration stores, so a server that works there works in PlexEx.
 
 - **Markers** exist only where Plex created them. Intro and credits detection need Plex Pass and run as part of Plex's library analysis, unless they are turned off in the settings of the Plex server.
-- **A server without a token**, such as a local server that is not signed in to a Plex account, is supported. The **Plex Pass** sensor then has no account details.
+- **A server without a token**, such as a local server that is not signed in to a Plex account, is supported. The **Plex Pass** sensor then has no account details, and [Plex webhook events](#plex-webhook-events) are off.
+- **Webhooks** need a Plex Pass and a Plex server that can reach Home Assistant at its internal address.
 - **Not supported:** a Plex server that is not set up in the official Plex integration, and media servers other than Plex.
 
 ### Plex players
@@ -496,6 +590,16 @@ Marker and playback events do not depend on remote seeking.
 - Trigger offsets are limited to five minutes before or after a marker.
 - The media details describe the first version of an item in the library and the audio stream Plex selects for it. They do not show which version or audio track a player chose, or what a transcode delivers.
 
+**Webhooks**
+
+- Webhooks need a Plex Pass, and a server the official Plex integration has a token for. There is no manual setup for a server without a token.
+- Plex gets the internal address of Home Assistant. A Plex server outside your network cannot reach it, and then no webhook arrives. If Home Assistant is reached over HTTPS, the Plex server also has to accept its certificate.
+- `media_watched` means an item was played far enough to count as watched. Marking an item as watched by hand, in Plex or with `plexex.mark`, is not reported.
+- The webhooks belong to the Plex account, not to one server. Each PlexEx entry adds its own address and reports only the webhooks of its own server.
+- A changed address of Home Assistant is applied when PlexEx loads the next time, not while it runs.
+- If the address cannot be removed when a PlexEx entry is deleted, for example because the server was deleted from the official Plex integration first, it stays on the Plex account. Delete it in Plex under **Settings → Webhooks**.
+- PlexEx reports what Plex sends and does not check the library itself. Which items Plex reports as added, one by one or as a whole season, is up to Plex.
+
 **Players**
 
 - Only players that the official Plex integration creates a media player for are followed.
@@ -534,6 +638,14 @@ For the last two, PlexEx also raises an issue under **Settings → System → Re
 - **The player does not report a position.** Events follow the media players of the official Plex integration. While playing, the media player needs the `media_content_id` and `media_position` attributes; check them under **Developer tools → States**.
 - **The trigger targets another player.** A trigger or a **Playback event** entity of one player ignores the others.
 
+### No webhook events
+
+- **The Webhook event entity is unavailable.** Webhooks are off: the Plex account has no Plex Pass, or the official Plex integration has no token for the server. See [How it is set up](#how-it-is-set-up).
+- **The address is not on the Plex account.** Look in Plex under **Settings → Webhooks** for an address that ends in `/api/webhook/` and a long ID. If it is missing, the Home Assistant log has a warning that says why, for example that plex.tv could not be reached. PlexEx tries again every hour; reload PlexEx to try at once.
+- **The Plex server cannot reach the address.** Open the address from the machine or container that runs Plex. Check that Home Assistant's internal URL points to an interface reachable from Plex; automatic detection can pick an address on the wrong interface. If Home Assistant is behind WSL 2 NAT, Docker NAT, or another NAT, forward the Home Assistant HTTP port (8123 by default) from a reachable host address to Home Assistant. If Plex shows an address Home Assistant no longer has, reload PlexEx. For a Plex server outside your network, see [Known limitations](#known-limitations).
+- **The event belongs to another server.** With several servers on one Plex account, each PlexEx entry reports only its own server. A trigger with a **Server** ignores the others.
+- **Plex did not send it.** PlexEx fires an event for every webhook that arrives. With debug logging on, the log shows the requests it ignores.
+
 ### Events arrive late
 
 - PlexEx estimates the position between the updates a player sends and checks it once per second, so an event can be about a second late. Use a negative trigger offset to act ahead of a marker.
@@ -543,6 +655,7 @@ For the last two, PlexEx also raises an issue under **Settings → System → Re
 
 - **Playback event** entities are unavailable while the official Plex integration is not loaded for the server, for example while it is disabled, reloading, or failing its own setup. Solve it there.
 - The **Plex Pass** sensor is unavailable after an hourly poll failed, and returns with the next successful one. Reload PlexEx to check right away.
+- The **Webhook event** entity is unavailable after an hourly poll failed too, and while webhooks are off: without a Plex Pass, or without a token for the server. See [How it is set up](#how-it-is-set-up).
 
 ### An action fails
 
@@ -561,29 +674,32 @@ logger:
     custom_components.plexex: debug
 ```
 
-With it on, the log shows when markers cannot be read from the Plex server and when they can be read again, each once.
+With it on, the log shows when markers cannot be read from the Plex server and when they can be read again, each once. It also shows why webhooks are off, and the webhook requests PlexEx ignores.
 
-For a snapshot of what PlexEx knows, open the three-dot menu of the server's entry and select **Download diagnostics**. The file shows the state of the entry and of the official Plex entry, the Plex Pass data, the players PlexEx follows, and the items and markers it has cached. The token, the server address, the Plex username, titles and file paths are redacted.
+For a snapshot of what PlexEx knows, open the three-dot menu of the server's entry and select **Download diagnostics**. The file shows the state of the entry and of the official Plex entry, the Plex Pass data, the players PlexEx follows, the items and markers it has cached, and whether the webhook address is on the Plex account or why it is not. The token, the server address, the webhook address, the Plex username, titles and file paths are redacted.
 
 Attach the log and the diagnostics when you report a problem at <https://github.com/Scogun/PlexEx/issues>.
 
 ## Removing PlexEx
 
-PlexEx is removed like any other integration. Nothing has to be undone on the Plex server or in the official Plex integration.
+PlexEx is removed like any other integration. Nothing has to be undone on the Plex server or in the official Plex integration. Delete PlexEx before the server in the official Plex integration, so that PlexEx can still take its webhook address off the Plex account.
 
 1. Open **Settings → Devices & services** and select **PlexEx**.
 2. Next to the entry of the Plex server, open the three-dot menu and select **Delete**. To remove PlexEx completely, repeat this for every server.
 3. To uninstall the integration itself, open **Settings → Marketplace**, open **PlexEx** and remove it there, then restart Home Assistant.
 
-Deleting an entry removes the entities PlexEx created for that server: the **Plex Pass** sensor, the **Playback event** entities, and the PlexEx device. The official Plex integration, its devices and its media players stay as they are. PlexEx keeps nothing on the Plex server; items already marked as watched or unwatched stay that way.
+Deleting an entry removes the entities PlexEx created for that server: the **Plex Pass** sensor, the **Playback event** entities, the **Webhook event** entity, and the PlexEx device. The official Plex integration, its devices and its media players stay as they are.
 
-Automations and scripts that use `plexex.*` actions or triggers, `plexex_*` events, or the **Playback event** entities stop working once PlexEx is removed, and have to be changed or deleted by hand.
+The only thing PlexEx keeps outside Home Assistant is its webhook address on the Plex account, and deleting the entry removes it. If that fails, the Home Assistant log has a warning, and the address can be deleted in Plex under **Settings → Webhooks**. Items already marked as watched or unwatched stay that way.
+
+Automations and scripts that use `plexex.*` actions or triggers, `plexex_*` events, or the **Playback event** and **Webhook event** entities stop working once PlexEx is removed, and have to be changed or deleted by hand.
 
 ## Technical notes
 
 - PlexAPI network calls run in Home Assistant's executor, not in the event loop.
 - `plexex.search` covers movies, shows, seasons, and episodes. Marker and playback events cover movies and TV episodes.
 - PlexEx creates one diagnostic binary sensor for each configured Plex server.
+- Each PlexEx entry has its own Home Assistant webhook, which accepts `POST` requests only. Requests that are not a Plex webhook of its own server are ignored.
 - PlexAPI is supplied by the official Plex integration dependency; PlexEx does not install a second version.
 
 ## Development and releases

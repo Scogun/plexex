@@ -1,13 +1,17 @@
 """Tests for the automation triggers, run through real automations."""
 from datetime import timedelta
 
+import json
+from pathlib import Path
+
 import probatio
 import pytest
+import yaml
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import async_mock_service
 
-from custom_components.plexex.const import DOMAIN
+from custom_components.plexex.const import DOMAIN, EVENT_PREFIX, WEBHOOK_EVENT_TYPES
 from custom_components.plexex.trigger import TRIGGERS, async_get_triggers
 
 from tests.common import (
@@ -59,8 +63,9 @@ async def _automation_calls(hass, trigger):
     return calls
 
 
-async def test_every_playback_event_has_a_trigger(hass):
+async def test_every_event_has_a_trigger(hass):
     assert set(await async_get_triggers(hass)) == {
+        *WEBHOOK_EVENT_TYPES,
         "playback_started",
         "playback_stopped",
         "intro_started",
@@ -460,3 +465,150 @@ async def test_turning_the_automation_off_stops_waiting(hass, freezer, player):
     await async_play_for(hass, freezer, 30)
 
     assert not calls
+
+
+INTEGRATION = Path(__file__).parent.parent / "custom_components" / DOMAIN
+
+
+def test_every_trigger_is_described_named_and_given_an_icon():
+    described = yaml.safe_load((INTEGRATION / "triggers.yaml").read_text())
+    named = json.loads((INTEGRATION / "translations" / "en.json").read_text())
+    icons = json.loads((INTEGRATION / "icons.json").read_text())
+
+    # The keys with a dot only hold what the triggers share.
+    assert {key for key in described if not key.startswith(".")} == set(TRIGGERS)
+    assert set(named["triggers"]) == set(TRIGGERS)
+    assert set(icons["triggers"]) == set(TRIGGERS)
+    for key, trigger in named["triggers"].items():
+        assert set(trigger["fields"]) == set(described[key]["fields"])
+
+
+async def _webhook_automation_calls(hass, trigger):
+    """Return the calls of an automation that runs on a webhook trigger."""
+    calls = async_mock_service(hass, "test", "automation")
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "triggers": trigger,
+                "actions": {
+                    "action": "test.automation",
+                    "data": {
+                        "event": "{{ trigger.event }}",
+                        "server": "{{ trigger.server }}",
+                        "title": "{{ trigger.title }}",
+                        "description": "{{ trigger.description }}",
+                    },
+                },
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    return calls
+
+
+async def _fire_webhook_event(hass, event_type, server, title="Big Buck Bunny"):
+    """Fire a webhook event the way the webhook of an entry does."""
+    hass.bus.async_fire(
+        f"{EVENT_PREFIX}{event_type}", {"server": server, "title": title}
+    )
+    await hass.async_block_till_done()
+
+
+async def test_webhook_trigger_reports_the_event_and_the_server(
+    hass, plex_entry, fake_plex
+):
+    entry = await async_setup_plexex(hass, plex_entry)
+    calls = await _webhook_automation_calls(
+        hass, {"trigger": "plexex.library_item_added"}
+    )
+
+    await _fire_webhook_event(hass, "library_item_added", entry.entry_id)
+    # Another kind of webhook is the business of another trigger.
+    await _fire_webhook_event(hass, "media_watched", entry.entry_id)
+
+    assert [call.data for call in calls] == [
+        {
+            "event": "library_item_added",
+            "server": entry.entry_id,
+            "title": "Big Buck Bunny",
+            "description": "library item added on PlexEx (Test Plex Server)",
+        }
+    ]
+
+
+async def test_webhook_trigger_without_a_server_follows_every_server(
+    hass, multiple_plex_entries, fake_plex
+):
+    entries = [
+        await async_setup_plexex(hass, plex_entry)
+        for plex_entry in multiple_plex_entries
+    ]
+    calls = await _webhook_automation_calls(hass, {"trigger": "plexex.media_watched"})
+
+    for entry in entries:
+        await _fire_webhook_event(hass, "media_watched", entry.entry_id)
+
+    assert [call.data["server"] for call in calls] == [
+        entry.entry_id for entry in entries
+    ]
+
+
+async def test_webhook_trigger_with_a_server_follows_only_that_server(
+    hass, multiple_plex_entries, fake_plex
+):
+    first, second = [
+        await async_setup_plexex(hass, plex_entry)
+        for plex_entry in multiple_plex_entries
+    ]
+    calls = await _webhook_automation_calls(
+        hass,
+        {"trigger": "plexex.media_watched", "options": {"server": second.entry_id}},
+    )
+
+    for entry in (first, second):
+        await _fire_webhook_event(hass, "media_watched", entry.entry_id)
+
+    assert [call.data["server"] for call in calls] == [second.entry_id]
+
+
+async def test_webhook_trigger_names_a_server_that_is_gone_by_its_id(hass):
+    calls = await _webhook_automation_calls(hass, {"trigger": "plexex.media_rated"})
+
+    await _fire_webhook_event(hass, "media_rated", "removed-entry")
+
+    assert calls[0].data["description"] == "media rated on removed-entry"
+
+
+async def test_turning_the_automation_off_stops_a_webhook_trigger(hass):
+    calls = await _webhook_automation_calls(hass, {"trigger": "plexex.media_rated"})
+
+    await hass.services.async_call(
+        "automation", "turn_off", {"entity_id": "all"}, blocking=True
+    )
+    await _fire_webhook_event(hass, "media_rated", "any-entry")
+
+    assert not calls
+
+
+async def test_webhook_trigger_follows_every_server_by_default(hass):
+    trigger = TRIGGERS["library_item_added"]
+
+    assert await trigger.async_validate_config(hass, {}) == {"options": {}}
+    assert await trigger.async_validate_config(
+        hass, {"options": {"server": "an-entry"}}
+    ) == {"options": {"server": "an-entry"}}
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"options": {"offset": "00:00:05"}},
+        {"options": {"server": ["an-entry", "another-entry"]}},
+        {"target": {"entity_id": "media_player.living_room"}},
+    ],
+)
+async def test_webhook_trigger_rejects_what_it_does_not_support(hass, config):
+    with pytest.raises(probatio.Invalid):
+        await TRIGGERS["library_item_added"].async_validate_config(hass, config)

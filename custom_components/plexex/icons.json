@@ -47,6 +47,27 @@
     },
     "playback_stopped": {
       "trigger": "mdi:stop-circle-outline"
+    },
+    "library_item_added": {
+      "trigger": "mdi:movie-plus-outline"
+    },
+    "library_item_on_deck": {
+      "trigger": "mdi:playlist-play"
+    },
+    "media_watched": {
+      "trigger": "mdi:eye-check-outline"
+    },
+    "media_rated": {
+      "trigger": "mdi:star-outline"
+    },
+    "database_backup_completed": {
+      "trigger": "mdi:database-check-outline"
+    },
+    "database_corrupted": {
+      "trigger": "mdi:database-alert-outline"
+    },
+    "device_added": {
+      "trigger": "mdi:devices"
     }
   }
 }

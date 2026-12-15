@@ -5,7 +5,11 @@ from aiohttp import FormData
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.const import CONF_WEBHOOK_ID
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import async_capture_events
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import (
+    async_capture_events,
+    async_mock_service,
+)
 
 from custom_components.plexex.const import (
     DOMAIN,
@@ -248,6 +252,42 @@ async def test_webhook_of_the_server_shows_on_the_webhook_event_entity(
     assert attributes["event_type"] == "media_rated"
     assert attributes["title"] == "Big Buck Bunny"
     assert attributes["rating"] == 8
+
+
+@pytest.mark.parametrize(
+    ("plex_event", "event_type"),
+    [("library.new", "library_item_added"), ("media.scrobble", "media_watched")],
+)
+async def test_webhook_of_the_server_runs_an_automation(
+    hass, hass_client_no_auth, plex_entry, fake_plex, plex_event, event_type
+):
+    entry = await async_setup_plexex(hass, plex_entry)
+    calls = async_mock_service(hass, "test", "automation")
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "triggers": {"trigger": f"plexex.{event_type}"},
+                "actions": {
+                    "action": "test.automation",
+                    "data": {
+                        "event": "{{ trigger.event }}",
+                        "title": "{{ trigger.title }}",
+                        "library": "{{ trigger.library }}",
+                    },
+                },
+            }
+        },
+    )
+
+    await post_webhook(
+        hass, hass_client_no_auth, entry, plex_form(payload(plex_event, MOVIE))
+    )
+
+    assert [call.data for call in calls] == [
+        {"event": event_type, "title": "Big Buck Bunny", "library": "Movies"}
+    ]
 
 
 async def test_each_entry_reports_only_the_webhooks_of_its_own_server(

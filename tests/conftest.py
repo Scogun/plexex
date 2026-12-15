@@ -109,8 +109,16 @@ def fake_plex():
             raise plex.error
         return plex.markers.get(rating_key)
 
+    def set_webhook(connection, path, url):
+        if (error := plex.error or plex.webhook_error) is not None:
+            raise error
+        plex.webhooks = [
+            other for other in plex.webhooks if not other.endswith(path)
+        ] + ([url] if url is not None else [])
+
     with (
         patch("custom_components.plexex.coordinator.get_capabilities", get_capabilities),
         patch("custom_components.plexex.playback.get_markers", get_markers),
+        patch("custom_components.plexex.webhook.set_webhook", set_webhook),
     ):
         yield plex

@@ -1,4 +1,7 @@
 """Tests for the server-wide and the per-player playback event entities."""
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -195,6 +198,7 @@ async def test_server_entity_is_unavailable_without_a_plex_entry(hass):
     """Setup tests the connection first, so it takes a race to get here."""
     plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id="removed-plex-id")
     plexex_entry.add_to_hass(hass)
+    plexex_entry.runtime_data = SimpleNamespace(coordinator=Mock())
     added = []
 
     await event_platform.async_setup_entry(hass, plexex_entry, added.extend)

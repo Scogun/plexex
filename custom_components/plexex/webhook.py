@@ -1,6 +1,7 @@
 """Plex webhooks as a source of events."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Mapping
@@ -10,16 +11,28 @@ from aiohttp import web
 from aiohttp.hdrs import METH_POST
 from homeassistant.components.webhook import (
     async_generate_id,
+    async_generate_path,
+    async_generate_url,
     async_register,
     async_unregister,
 )
 from homeassistant.const import CONF_WEBHOOK_ID
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.network import NoURLAvailableError
+from homeassistant.helpers.translation import async_get_exception_message
+from homeassistant.util.hass_dict import HassKey
 
+from .common import get_plex_entry, plex_connection
 from .const import DOMAIN, EVENT_PREFIX, WEBHOOK_EVENTS
 from .models import MediaItem, PlexExConfigEntry, WebhookEvent
+from .plex_client import PlexError, set_webhook
 
 _LOGGER = logging.getLogger(__name__)
+
+# A Plex account keeps its webhooks as one list, which is read and written as
+# a whole. Entries of the same account must not change it at the same time.
+_ACCOUNT_LOCK: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_webhook_account_lock")
 
 
 def _section(payload: Mapping[str, Any], name: str) -> Mapping[str, Any]:
@@ -101,6 +114,73 @@ def parse_webhook(payload: Any) -> WebhookEvent | None:
 
 
 @callback
+def async_webhook_obstacle(
+    hass: HomeAssistant, entry: PlexExConfigEntry
+) -> str | None:
+    """Say why Plex sends no webhooks for a loaded entry, if it is known why."""
+    if entry.runtime_data.coordinator.data.plex_pass_active is False:
+        return "Plex sends webhooks only with a Plex Pass"
+    plex_entry = get_plex_entry(hass, entry)
+    if (
+        plex_entry is not None
+        and (plex_entry.data.get("server_config") or {}).get("token") is None
+    ):
+        return (
+            "the official Plex integration has no token to sign in to the "
+            "Plex account with"
+        )
+    return None
+
+
+async def _async_set_plex_webhook(
+    hass: HomeAssistant, entry: PlexExConfigEntry, url: str | None
+) -> bool:
+    """Add the webhook address of an entry to its Plex account, or remove it.
+
+    Returns whether there is an account to change: without a token, PlexEx
+    cannot sign in to one.
+    """
+    plex_entry = get_plex_entry(hass, entry)
+    if plex_entry is None:
+        raise HomeAssistantError(
+            "The Plex server is missing from the official Plex integration"
+        )
+    connection = plex_connection(plex_entry)
+    if connection.token is None:
+        return False
+
+    path = async_generate_path(entry.data[CONF_WEBHOOK_ID])
+    async with hass.data.setdefault(_ACCOUNT_LOCK, asyncio.Lock()):
+        await hass.async_add_executor_job(set_webhook, connection, path, url)
+    return True
+
+
+def _reason(err: Exception) -> str:
+    """Say why the Plex account could not be changed, without its secrets."""
+    if isinstance(err, PlexError):
+        # Logged in English, like every exception message.
+        return async_get_exception_message(DOMAIN, err.translation_key)
+    return str(err)
+
+
+async def async_remove_plex_webhook(
+    hass: HomeAssistant, entry: PlexExConfigEntry
+) -> None:
+    """Take the webhook address of a removed entry off its Plex account."""
+    if CONF_WEBHOOK_ID not in entry.data:
+        return
+    try:
+        await _async_set_plex_webhook(hass, entry, None)
+    except (PlexError, HomeAssistantError) as err:
+        _LOGGER.warning(
+            "The webhook of %s may be left on the Plex account: %s. "
+            "Remove it in the settings of Plex, under Webhooks",
+            entry.title,
+            _reason(err),
+        )
+
+
+@callback
 def async_setup_webhook(hass: HomeAssistant, entry: PlexExConfigEntry) -> None:
     """Receive the webhooks of the Plex server of an entry, until it unloads."""
     if CONF_WEBHOOK_ID not in entry.data:
@@ -139,3 +219,58 @@ def async_setup_webhook(hass: HomeAssistant, entry: PlexExConfigEntry) -> None:
         allowed_methods=[METH_POST],
     )
     entry.async_on_unload(lambda: async_unregister(hass, webhook_id))
+
+    coordinator = entry.runtime_data.coordinator
+    added = False
+    failing = False
+    obstacle: str | None = None
+
+    async def async_add_to_plex_account() -> None:
+        """Add the address to the Plex account, so that Plex sends webhooks."""
+        nonlocal added, failing
+        try:
+            # Plex sends from the server itself, which is at home most often.
+            url = async_generate_url(hass, webhook_id, prefer_external=False)
+            added = await _async_set_plex_webhook(hass, entry, url)
+        except NoURLAvailableError:
+            reason = "Home Assistant has no address that Plex could use"
+        except (PlexError, HomeAssistantError) as err:
+            reason = _reason(err)
+        else:
+            if failing:
+                failing = False
+                _LOGGER.info(
+                    "The webhook of %s can be added to the Plex account again",
+                    entry.title,
+                )
+            return
+        if not failing:
+            failing = True
+            _LOGGER.warning(
+                "The webhook of %s cannot be added to the Plex account: %s",
+                entry.title,
+                reason,
+            )
+
+    @callback
+    def async_add_when_plex_answers() -> None:
+        """Try at every poll of the server, until the address is added."""
+        nonlocal obstacle
+        if not coordinator.last_update_success:
+            return
+        previous, obstacle = obstacle, async_webhook_obstacle(hass, entry)
+        if obstacle is not None:
+            if obstacle != previous:
+                _LOGGER.info("Webhooks of %s are off: %s", entry.title, obstacle)
+            return
+        if previous is not None:
+            _LOGGER.info("Webhooks of %s are on again", entry.title)
+        if not added:
+            entry.async_create_background_task(
+                hass,
+                async_add_to_plex_account(),
+                name=f"{DOMAIN}_add_webhook_{entry.entry_id}",
+            )
+
+    entry.async_on_unload(coordinator.async_add_listener(async_add_when_plex_answers))
+    async_add_when_plex_answers()

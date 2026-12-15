@@ -1,13 +1,19 @@
 import json
+import logging
+from dataclasses import replace
+from unittest.mock import patch
 
 import pytest
 from aiohttp import FormData
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.const import CONF_WEBHOOK_ID
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.network import NoURLAvailableError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
     async_capture_events,
+    async_fire_time_changed,
     async_mock_service,
 )
 
@@ -16,8 +22,10 @@ from custom_components.plexex.const import (
     PLAYBACK_EVENT_TYPES,
     WEBHOOK_EVENT_TYPES,
 )
+from custom_components.plexex.coordinator import UPDATE_INTERVAL
 from custom_components.plexex.diagnostics import async_get_config_entry_diagnostics
 from custom_components.plexex.models import WebhookEvent
+from custom_components.plexex.plex_client import CannotConnect
 from custom_components.plexex.webhook import parse_webhook
 
 from tests.common import async_setup_plexex
@@ -385,3 +393,310 @@ async def test_diagnostics_hide_the_webhook_address(hass, plex_entry, fake_plex)
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
 
     assert diagnostics["entry"]["data"] == {CONF_WEBHOOK_ID: REDACTED}
+
+
+HOME_ASSISTANT = "http://homeassistant.local:8123"
+OTHER_WEBHOOK = "https://tautulli.example/api/webhook/other"
+
+
+def webhook_address(entry, home_assistant=HOME_ASSISTANT):
+    """The address Plex has to send the webhooks of an entry to."""
+    return f"{home_assistant}/api/webhook/{entry.data[CONF_WEBHOOK_ID]}"
+
+
+async def wait_for_hourly_poll(hass, freezer):
+    """Let the hourly poll of the Plex server run."""
+    freezer.tick(UPDATE_INTERVAL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_setup_adds_the_address_to_the_plex_account(hass, plex_entry, fake_plex):
+    hass.config.internal_url = HOME_ASSISTANT
+    hass.config.external_url = "https://home.example.com"
+    fake_plex.webhooks = [OTHER_WEBHOOK]
+
+    entry = await async_setup_plexex(hass, plex_entry)
+
+    # The internal address: Plex sends from the server, not from plex.tv.
+    assert fake_plex.webhooks == [OTHER_WEBHOOK, webhook_address(entry)]
+
+
+async def test_plex_gets_the_external_address_without_an_internal_one(
+    hass, plex_entry, fake_plex
+):
+    hass.config.external_url = "https://home.example.com"
+    with patch(
+        "homeassistant.helpers.network._get_internal_url",
+        side_effect=NoURLAvailableError,
+    ):
+        entry = await async_setup_plexex(hass, plex_entry)
+
+    assert fake_plex.webhooks == [webhook_address(entry, "https://home.example.com")]
+
+
+async def test_reload_replaces_an_address_home_assistant_no_longer_has(
+    hass, plex_entry, fake_plex
+):
+    hass.config.internal_url = "http://192.168.1.5:8123"
+    entry = await async_setup_plexex(hass, plex_entry)
+    assert fake_plex.webhooks == [webhook_address(entry, "http://192.168.1.5:8123")]
+
+    hass.config.internal_url = HOME_ASSISTANT
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert fake_plex.webhooks == [webhook_address(entry)]
+
+
+async def test_unloading_leaves_the_address_on_the_plex_account(
+    hass, plex_entry, fake_plex
+):
+    hass.config.internal_url = HOME_ASSISTANT
+    entry = await async_setup_plexex(hass, plex_entry)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert fake_plex.webhooks == [webhook_address(entry)]
+
+
+async def test_each_entry_adds_its_own_address(hass, multiple_plex_entries, fake_plex):
+    hass.config.internal_url = HOME_ASSISTANT
+    entries = [
+        MockConfigEntry(domain=DOMAIN, unique_id=plex_entry.unique_id)
+        for plex_entry in multiple_plex_entries
+    ]
+    for entry in entries:
+        entry.add_to_hass(hass)
+
+    # Both at once, as when Home Assistant starts.
+    assert await hass.config_entries.async_setup(entries[0].entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert sorted(fake_plex.webhooks) == sorted(
+        webhook_address(entry) for entry in entries
+    )
+
+
+def webhook_entity_state(hass, entry):
+    """The state of the webhook event entity of an entry."""
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "event", DOMAIN, f"{entry.entry_id}_webhook_event"
+    )
+    return hass.states.get(entity_id).state
+
+
+async def test_webhooks_are_off_for_a_server_without_a_token(
+    hass, freezer, plex_entry, fake_plex, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    hass.config_entries.async_update_entry(
+        plex_entry,
+        data={**plex_entry.data, "server_config": {"url": "http://localhost:32400"}},
+    )
+    fake_plex.webhook_error = AssertionError("there is no account to change")
+
+    entry = await async_setup_plexex(hass, plex_entry)
+    await wait_for_hourly_poll(hass, freezer)
+
+    assert fake_plex.webhooks == []
+    assert webhook_entity_state(hass, entry) == "unavailable"
+    # Said once, not at every poll.
+    assert caplog.text.count("Webhooks of PlexEx (Test Plex Server) are off") == 1
+    assert "has no token to sign in to the Plex account with" in caplog.text
+    # Nothing to take off the account either.
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    assert "may be left on the Plex account" not in caplog.text
+
+
+async def test_webhooks_are_off_without_a_plex_pass(
+    hass, freezer, plex_entry, fake_plex, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    fake_plex.capabilities = replace(fake_plex.capabilities, plex_pass_active=False)
+
+    entry = await async_setup_plexex(hass, plex_entry)
+    await wait_for_hourly_poll(hass, freezer)
+
+    assert fake_plex.webhooks == []
+    assert webhook_entity_state(hass, entry) == "unavailable"
+    assert caplog.text.count("Webhooks of PlexEx (Test Plex Server) are off") == 1
+    assert "Plex sends webhooks only with a Plex Pass" in caplog.text
+
+
+async def test_webhooks_turn_on_when_the_plex_pass_starts(
+    hass, freezer, plex_entry, fake_plex
+):
+    hass.config.internal_url = HOME_ASSISTANT
+    fake_plex.capabilities = replace(fake_plex.capabilities, plex_pass_active=False)
+    entry = await async_setup_plexex(hass, plex_entry)
+
+    fake_plex.capabilities = replace(fake_plex.capabilities, plex_pass_active=True)
+    await wait_for_hourly_poll(hass, freezer)
+
+    assert fake_plex.webhooks == [webhook_address(entry)]
+    assert webhook_entity_state(hass, entry) == "unknown"
+
+
+async def test_plex_pass_that_ends_turns_webhooks_off_and_keeps_the_address(
+    hass, freezer, plex_entry, fake_plex, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    hass.config.internal_url = HOME_ASSISTANT
+    entry = await async_setup_plexex(hass, plex_entry)
+    assert fake_plex.webhooks == [webhook_address(entry)]
+
+    fake_plex.capabilities = replace(fake_plex.capabilities, plex_pass_active=False)
+    await wait_for_hourly_poll(hass, freezer)
+    await wait_for_hourly_poll(hass, freezer)
+
+    assert webhook_entity_state(hass, entry) == "unavailable"
+    assert caplog.text.count("Webhooks of PlexEx (Test Plex Server) are off") == 1
+    # Left on the account, for the day the Plex Pass is back.
+    assert fake_plex.webhooks == [webhook_address(entry)]
+
+    fake_plex.capabilities = replace(fake_plex.capabilities, plex_pass_active=True)
+    fake_plex.webhook_error = AssertionError("the address is on the account already")
+    await wait_for_hourly_poll(hass, freezer)
+    await wait_for_hourly_poll(hass, freezer)
+
+    assert webhook_entity_state(hass, entry) == "unknown"
+    assert caplog.text.count("Webhooks of PlexEx (Test Plex Server) are on again") == 1
+
+
+async def test_webhooks_stay_on_while_the_plex_pass_is_unknown(
+    hass, plex_entry, fake_plex
+):
+    hass.config.internal_url = HOME_ASSISTANT
+    fake_plex.capabilities = replace(fake_plex.capabilities, plex_pass_active=None)
+
+    entry = await async_setup_plexex(hass, plex_entry)
+
+    assert fake_plex.webhooks == [webhook_address(entry)]
+    assert webhook_entity_state(hass, entry) == "unknown"
+
+
+async def test_webhook_entity_is_unavailable_while_the_server_does_not_answer(
+    hass, freezer, plex_entry, fake_plex
+):
+    entry = await async_setup_plexex(hass, plex_entry)
+    assert webhook_entity_state(hass, entry) == "unknown"
+
+    fake_plex.error = CannotConnect("offline")
+    await wait_for_hourly_poll(hass, freezer)
+    assert webhook_entity_state(hass, entry) == "unavailable"
+
+    fake_plex.error = None
+    await wait_for_hourly_poll(hass, freezer)
+    assert webhook_entity_state(hass, entry) == "unknown"
+
+
+async def test_address_is_added_once_the_plex_account_answers(
+    hass, freezer, plex_entry, fake_plex, caplog
+):
+    caplog.set_level(logging.INFO, logger="custom_components.plexex")
+    hass.config.internal_url = HOME_ASSISTANT
+    fake_plex.webhook_error = CannotConnect("secret-token in the message")
+
+    entry = await async_setup_plexex(hass, plex_entry)
+    await wait_for_hourly_poll(hass, freezer)
+
+    assert entry.state.value == "loaded"
+    assert fake_plex.webhooks == []
+    assert caplog.text.count("cannot be added to the Plex account") == 1
+    assert "The Plex server could not be reached" in caplog.text
+    assert "secret-token" not in caplog.text
+    assert entry.data[CONF_WEBHOOK_ID] not in caplog.text
+
+    fake_plex.webhook_error = None
+    await wait_for_hourly_poll(hass, freezer)
+
+    assert fake_plex.webhooks == [webhook_address(entry)]
+    assert caplog.text.count("can be added to the Plex account again") == 1
+
+    # Added once: the account is left alone from then on.
+    fake_plex.webhooks = []
+    await wait_for_hourly_poll(hass, freezer)
+    assert fake_plex.webhooks == []
+
+
+async def test_address_is_not_added_while_the_server_does_not_answer(
+    hass, freezer, plex_entry, fake_plex
+):
+    fake_plex.webhook_error = CannotConnect("offline")
+    await async_setup_plexex(hass, plex_entry)
+
+    fake_plex.webhook_error = None
+    fake_plex.error = CannotConnect("offline")
+    with patch("custom_components.plexex.webhook.async_generate_url") as generate_url:
+        await wait_for_hourly_poll(hass, freezer)
+
+    generate_url.assert_not_called()
+
+
+async def test_home_assistant_without_an_address_is_reported_once(
+    hass, freezer, plex_entry, fake_plex, caplog
+):
+    with patch(
+        "custom_components.plexex.webhook.async_generate_url",
+        side_effect=NoURLAvailableError,
+    ):
+        entry = await async_setup_plexex(hass, plex_entry)
+        await wait_for_hourly_poll(hass, freezer)
+
+    assert fake_plex.webhooks == []
+    assert caplog.text.count("Home Assistant has no address that Plex could use") == 1
+
+    hass.config.internal_url = HOME_ASSISTANT
+    await wait_for_hourly_poll(hass, freezer)
+
+    assert fake_plex.webhooks == [webhook_address(entry)]
+
+
+async def test_removing_the_entry_takes_its_address_off_the_plex_account(
+    hass, plex_entry, fake_plex
+):
+    hass.config.internal_url = HOME_ASSISTANT
+    fake_plex.webhooks = [OTHER_WEBHOOK]
+    entry = await async_setup_plexex(hass, plex_entry)
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert fake_plex.webhooks == [OTHER_WEBHOOK]
+
+
+async def test_removing_an_entry_that_never_loaded_leaves_the_account_alone(
+    hass, plex_entry, fake_plex
+):
+    fake_plex.webhooks = [OTHER_WEBHOOK]
+    fake_plex.webhook_error = AssertionError("the account must not be changed")
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=plex_entry.unique_id)
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+
+    assert fake_plex.webhooks == [OTHER_WEBHOOK]
+
+
+@pytest.mark.parametrize("plex_is_gone", [False, True])
+async def test_address_that_cannot_be_removed_is_reported(
+    hass, plex_entry, fake_plex, caplog, plex_is_gone
+):
+    hass.config.internal_url = HOME_ASSISTANT
+    entry = await async_setup_plexex(hass, plex_entry)
+    if plex_is_gone:
+        assert await hass.config_entries.async_remove(plex_entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    else:
+        fake_plex.webhook_error = CannotConnect("secret-token in the message")
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert fake_plex.webhooks == [webhook_address(entry)]
+    assert "may be left on the Plex account" in caplog.text
+    assert "Remove it in the settings of Plex, under Webhooks" in caplog.text
+    assert "secret-token" not in caplog.text
+    assert entry.data[CONF_WEBHOOK_ID] not in caplog.text

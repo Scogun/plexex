@@ -534,3 +534,94 @@ def test_audio_channels_are_reported_as_their_name():
     assert json_dumps({"audio_channels": AudioChannels.STEREO}) == (
         '{"audio_channels":"2.0"}'
     )
+
+
+WEBHOOK_PATH = "/api/webhook/abc123"
+WEBHOOK_URL = f"http://homeassistant.local:8123{WEBHOOK_PATH}"
+OTHER_URL = "https://tautulli.example/api/webhook/other"
+
+
+class FakeAccount:
+    """A Plex account that keeps a list of webhook addresses."""
+
+    def __init__(self, urls):
+        self.urls = list(urls)
+        self.written = 0
+
+    def webhooks(self):
+        return list(self.urls)
+
+    def setWebhooks(self, urls):
+        self.urls = list(urls)
+        self.written += 1
+
+
+def _set_webhook(monkeypatch, connection, urls, url):
+    """Run set_webhook against an account that has the given addresses."""
+    account = FakeAccount(urls)
+    tokens = []
+
+    def sign_in(token):
+        tokens.append(token)
+        return account
+
+    monkeypatch.setattr(plex_client, "MyPlexAccount", sign_in)
+    plex_client.set_webhook(connection, WEBHOOK_PATH, url)
+    assert tokens == ["plex-token"]
+    return account
+
+
+@pytest.mark.parametrize(
+    ("urls", "url", "expected"),
+    [
+        # Added next to the webhooks of other tools.
+        ([], WEBHOOK_URL, [WEBHOOK_URL]),
+        ([OTHER_URL], WEBHOOK_URL, [OTHER_URL, WEBHOOK_URL]),
+        # An address Home Assistant no longer has is replaced.
+        (
+            [f"http://192.168.1.5:8123{WEBHOOK_PATH}", OTHER_URL],
+            WEBHOOK_URL,
+            [OTHER_URL, WEBHOOK_URL],
+        ),
+        # Removed, leaving the others.
+        ([WEBHOOK_URL, OTHER_URL], None, [OTHER_URL]),
+        ([WEBHOOK_URL], None, []),
+    ],
+)
+def test_set_webhook_changes_only_its_own_address(
+    monkeypatch, connection, urls, url, expected
+):
+    account = _set_webhook(monkeypatch, connection, urls, url)
+
+    assert account.urls == expected
+    assert account.written == 1
+
+
+@pytest.mark.parametrize(
+    ("urls", "url"),
+    [
+        ([WEBHOOK_URL, OTHER_URL], WEBHOOK_URL),
+        ([OTHER_URL], None),
+        ([], None),
+    ],
+)
+def test_set_webhook_writes_nothing_when_the_account_is_up_to_date(
+    monkeypatch, connection, urls, url
+):
+    account = _set_webhook(monkeypatch, connection, urls, url)
+
+    assert account.urls == urls
+    assert account.written == 0
+
+
+@pytest.mark.parametrize(("error", "expected"), PLEX_FAILURES)
+def test_set_webhook_tells_a_rejected_token_from_an_unreachable_account(
+    monkeypatch, connection, error, expected
+):
+    def raise_error(token):
+        raise error
+
+    monkeypatch.setattr(plex_client, "MyPlexAccount", raise_error)
+
+    with pytest.raises(expected):
+        plex_client.set_webhook(connection, WEBHOOK_PATH, WEBHOOK_URL)

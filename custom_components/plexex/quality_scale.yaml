@@ -44,7 +44,9 @@ rules:
     comment: >-
       The Plex Pass sensor is unavailable while its poll fails. The playback
       event entities are unavailable while the entry of the server in the
-      official Plex integration is not loaded.
+      official Plex integration is not loaded. The webhook event entity is
+      unavailable while the poll fails, without a Plex Pass, and when the
+      official Plex integration has no token for the Plex account.
   integration-owner: done
   log-when-unavailable: done
   parallel-updates: done

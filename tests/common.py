@@ -70,6 +70,10 @@ class FakePlex:
         )
         # Markers by rating key. An unknown key has none, like a music track.
         self.markers: dict[int, MediaMarkers | None] = {}
+        # The webhook addresses of the Plex account.
+        self.webhooks: list[str] = []
+        # Raised when the webhooks are changed, as if only plex.tv failed.
+        self.webhook_error: Exception | None = None
         # Raised by every call while set, as if Plex could not be reached.
         self.error: Exception | None = None
 

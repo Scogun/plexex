@@ -12,11 +12,14 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .common import get_plex_entry
 from .const import EVENT_PREFIX, PLAYBACK_EVENT_TYPES, WEBHOOK_EVENT_TYPES
+from .coordinator import PlexCapabilitiesCoordinator
 from .entity import PlexExEntity
 from .models import PlexExConfigEntry
+from .webhook import async_webhook_obstacle
 
 PARALLEL_UPDATES = 0
 
@@ -150,7 +153,7 @@ class PlexExEvent(PlexExEntity, EventEntity):
         self.async_write_ha_state()
 
 
-class PlexWebhookEvent(PlexExEvent):
+class PlexWebhookEvent(PlexExEvent, CoordinatorEntity[PlexCapabilitiesCoordinator]):
     """Expose the webhooks of a Plex server."""
 
     _attr_translation_key = "webhook_event"
@@ -158,8 +161,23 @@ class PlexWebhookEvent(PlexExEvent):
 
     def __init__(self, entry: PlexExConfigEntry) -> None:
         """Initialize the event entity."""
-        super().__init__(entry)
+        CoordinatorEntity.__init__(self, entry.runtime_data.coordinator)
+        PlexExEntity.__init__(self, entry)
+        self._entry = entry
         self._attr_unique_id = _webhook_unique_id(entry)
+
+    @property
+    def available(self) -> bool:
+        """Return whether webhooks can arrive.
+
+        Plex sends none while the server does not answer, without a Plex
+        Pass, or when PlexEx has no token to add its address to the Plex
+        account with.
+        """
+        return (
+            super().available
+            and async_webhook_obstacle(self.hass, self._entry) is None
+        )
 
 
 class PlexPlaybackEvent(PlexExEvent):

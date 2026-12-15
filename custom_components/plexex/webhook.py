@@ -143,7 +143,7 @@ async def _async_set_plex_webhook(
     plex_entry = get_plex_entry(hass, entry)
     if plex_entry is None:
         raise HomeAssistantError(
-            "The Plex server is missing from the official Plex integration"
+            translation_domain=DOMAIN, translation_key="plex_server_missing"
         )
     connection = plex_connection(plex_entry)
     if connection.token is None:
@@ -169,15 +169,22 @@ async def async_remove_plex_webhook(
     """Take the webhook address of a removed entry off its Plex account."""
     if CONF_WEBHOOK_ID not in entry.data:
         return
-    try:
-        await _async_set_plex_webhook(hass, entry, None)
-    except (PlexError, HomeAssistantError) as err:
-        _LOGGER.warning(
-            "The webhook of %s may be left on the Plex account: %s. "
-            "Remove it in the settings of Plex, under Webhooks",
-            entry.title,
-            _reason(err),
-        )
+    if get_plex_entry(hass, entry) is None:
+        # The token went with the server.
+        reason = "The Plex server is missing from the official Plex integration"
+    else:
+        try:
+            await _async_set_plex_webhook(hass, entry, None)
+        except (PlexError, HomeAssistantError) as err:
+            reason = _reason(err)
+        else:
+            return
+    _LOGGER.warning(
+        "The webhook of %s may be left on the Plex account: %s. "
+        "Remove it in the settings of Plex, under Webhooks",
+        entry.title,
+        reason,
+    )
 
 
 @callback

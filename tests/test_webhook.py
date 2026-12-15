@@ -665,6 +665,18 @@ async def test_address_is_not_added_while_the_server_does_not_answer(
     generate_url.assert_not_called()
 
 
+async def test_server_that_left_the_plex_integration_is_reported(
+    hass, plex_entry, fake_plex, caplog
+):
+    """The poll just found the server, so it takes a race to get here."""
+    with patch("custom_components.plexex.webhook.get_plex_entry", return_value=None):
+        await async_setup_plexex(hass, plex_entry)
+
+    assert fake_plex.webhooks == []
+    assert "cannot be added to the Plex account" in caplog.text
+    assert "is not configured in the official Plex integration" in caplog.text
+
+
 async def test_home_assistant_without_an_address_is_reported_once(
     hass, freezer, plex_entry, fake_plex, caplog
 ):

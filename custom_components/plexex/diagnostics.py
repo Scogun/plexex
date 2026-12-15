@@ -11,7 +11,8 @@ from homeassistant.core import HomeAssistant
 from .common import get_plex_entry
 from .models import PlexExConfigEntry
 
-# What identifies the Plex server, its account and the media it holds.
+# What identifies the Plex server, its account and the media it holds, and
+# the secret of the webhook address.
 TO_REDACT = {
     "file",
     "show_title",
@@ -21,6 +22,7 @@ TO_REDACT = {
     "url",
     "user",
     "username",
+    "webhook_id",
 }
 
 

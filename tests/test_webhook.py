@@ -1,8 +1,17 @@
+import json
+
 import pytest
+from aiohttp import FormData
+from homeassistant.components.diagnostics import REDACTED
+from homeassistant.const import CONF_WEBHOOK_ID
+from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.plexex.const import PLAYBACK_EVENT_TYPES, WEBHOOK_EVENT_TYPES
+from custom_components.plexex.diagnostics import async_get_config_entry_diagnostics
 from custom_components.plexex.models import WebhookEvent
 from custom_components.plexex.webhook import parse_webhook
+
+from tests.common import async_setup_plexex
 
 SERVER_ID = "test_plex_unique_id"
 
@@ -166,3 +175,147 @@ def test_parse_webhook_tolerates_missing_and_malformed_sections():
 )
 def test_parse_webhook_ignores_metadata_that_is_not_a_library_item(metadata):
     assert parse_webhook(payload("library.new", metadata)) is None
+
+
+def plex_form(payload):
+    """The form Plex posts: the payload as JSON, here with a poster."""
+    form = FormData()
+    form.add_field("payload", json.dumps(payload), content_type="application/json")
+    form.add_field(
+        "thumb", b"\xff\xd8\xff", filename="thumb.jpg", content_type="image/jpeg"
+    )
+    return form
+
+
+async def post_webhook(hass, hass_client_no_auth, entry, data):
+    """Send a request to the webhook address of a PlexEx entry."""
+    client = await hass_client_no_auth()
+    response = await client.post(
+        f"/api/webhook/{entry.data[CONF_WEBHOOK_ID]}", data=data
+    )
+    await hass.async_block_till_done()
+    return response
+
+
+async def test_webhook_of_the_server_fires_an_event(
+    hass, hass_client_no_auth, plex_entry, fake_plex
+):
+    entry = await async_setup_plexex(hass, plex_entry)
+    events = async_capture_events(hass, "plexex_library_item_added")
+
+    response = await post_webhook(
+        hass, hass_client_no_auth, entry, plex_form(payload("library.new", EPISODE))
+    )
+
+    assert response.status == 200
+    assert [event.data for event in events] == [
+        {
+            "server": entry.entry_id,
+            "rating_key": 303,
+            "media_type": "episode",
+            "title": "Pilot",
+            "show_title": "Some Show",
+            "season": 1,
+            "episode": 3,
+            "library": "TV Shows",
+            "user": "elan",
+            "player_name": "Plex Web (Safari)",
+        }
+    ]
+
+
+async def test_each_entry_reports_only_the_webhooks_of_its_own_server(
+    hass, hass_client_no_auth, multiple_plex_entries, fake_plex
+):
+    first = await async_setup_plexex(hass, multiple_plex_entries[0])
+    second = await async_setup_plexex(hass, multiple_plex_entries[1])
+    events = async_capture_events(hass, "plexex_media_watched")
+    assert first.data[CONF_WEBHOOK_ID] != second.data[CONF_WEBHOOK_ID]
+
+    # Plex sends the webhooks of every server of the account to both addresses.
+    for entry in (first, second):
+        await post_webhook(
+            hass, hass_client_no_auth, entry, plex_form(payload("media.scrobble", MOVIE))
+        )
+
+    assert [event.data["server"] for event in events] == [first.entry_id]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        None,
+        {"payload": "not json"},
+        {"other": "field"},
+        {"payload": json.dumps(["library.new"])},
+        {"payload": json.dumps(payload("media.play", MOVIE))},
+    ],
+)
+async def test_webhook_ignores_requests_plexex_does_not_report(
+    hass, hass_client_no_auth, plex_entry, fake_plex, data
+):
+    entry = await async_setup_plexex(hass, plex_entry)
+    events = async_capture_events(hass, "*")
+    await hass.async_block_till_done()
+    events.clear()
+
+    response = await post_webhook(hass, hass_client_no_auth, entry, data)
+
+    assert response.status == 200
+    assert not [e for e in events if e.event_type.startswith("plexex_")]
+
+
+async def test_webhook_ignores_a_file_sent_as_the_payload(
+    hass, hass_client_no_auth, plex_entry, fake_plex
+):
+    entry = await async_setup_plexex(hass, plex_entry)
+    events = async_capture_events(hass, "plexex_library_item_added")
+    form = FormData()
+    form.add_field(
+        "payload", json.dumps(payload("library.new", MOVIE)), filename="payload.json"
+    )
+
+    response = await post_webhook(hass, hass_client_no_auth, entry, form)
+
+    assert response.status == 200
+    assert not events
+
+
+async def test_webhook_accepts_only_post(hass, hass_client_no_auth, plex_entry, fake_plex):
+    entry = await async_setup_plexex(hass, plex_entry)
+    client = await hass_client_no_auth()
+
+    response = await client.get(f"/api/webhook/{entry.data[CONF_WEBHOOK_ID]}")
+
+    assert response.status == 405
+
+
+async def test_webhook_address_survives_a_reload_and_stops_with_the_entry(
+    hass, hass_client_no_auth, plex_entry, fake_plex
+):
+    entry = await async_setup_plexex(hass, plex_entry)
+    webhook_id = entry.data[CONF_WEBHOOK_ID]
+    events = async_capture_events(hass, "plexex_library_item_added")
+    form = lambda: plex_form(payload("library.new", MOVIE))
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.data[CONF_WEBHOOK_ID] == webhook_id
+    await post_webhook(hass, hass_client_no_auth, entry, form())
+    assert len(events) == 1
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    response = await post_webhook(hass, hass_client_no_auth, entry, form())
+
+    # Home Assistant does not tell whether an address exists.
+    assert response.status == 200
+    assert len(events) == 1
+
+
+async def test_diagnostics_hide_the_webhook_address(hass, plex_entry, fake_plex):
+    entry = await async_setup_plexex(hass, plex_entry)
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+
+    assert diagnostics["entry"]["data"] == {CONF_WEBHOOK_ID: REDACTED}

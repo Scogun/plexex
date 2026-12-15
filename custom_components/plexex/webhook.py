@@ -1,11 +1,25 @@
 """Plex webhooks as a source of events."""
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Mapping
 from typing import Any
 
-from .const import WEBHOOK_EVENTS
-from .models import MediaItem, WebhookEvent
+from aiohttp import web
+from aiohttp.hdrs import METH_POST
+from homeassistant.components.webhook import (
+    async_generate_id,
+    async_register,
+    async_unregister,
+)
+from homeassistant.const import CONF_WEBHOOK_ID
+from homeassistant.core import HomeAssistant, callback
+
+from .const import DOMAIN, EVENT_PREFIX, WEBHOOK_EVENTS
+from .models import MediaItem, PlexExConfigEntry, WebhookEvent
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _section(payload: Mapping[str, Any], name: str) -> Mapping[str, Any]:
@@ -84,3 +98,44 @@ def parse_webhook(payload: Any) -> WebhookEvent | None:
         server_id=str(server_id) if server_id is not None else None,
         data=data,
     )
+
+
+@callback
+def async_setup_webhook(hass: HomeAssistant, entry: PlexExConfigEntry) -> None:
+    """Receive the webhooks of the Plex server of an entry, until it unloads."""
+    if CONF_WEBHOOK_ID not in entry.data:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_WEBHOOK_ID: async_generate_id()}
+        )
+    webhook_id: str = entry.data[CONF_WEBHOOK_ID]
+
+    async def async_handle_webhook(
+        hass: HomeAssistant, webhook_id: str, request: web.Request
+    ) -> None:
+        """Fire the event of a webhook sent by the Plex server of the entry."""
+        try:
+            # Plex sends a form: the payload as JSON, at times with a poster.
+            payload = json.loads((await request.post())["payload"])
+        except (KeyError, TypeError, ValueError):
+            _LOGGER.debug("Ignoring a webhook request without a Plex payload")
+            return
+
+        event = parse_webhook(payload)
+        if event is None:
+            return
+        if event.server_id != entry.unique_id:
+            _LOGGER.debug("Ignoring the webhook %s of another server", event.type)
+            return
+        hass.bus.async_fire(
+            f"{EVENT_PREFIX}{event.type}", {"server": entry.entry_id, **event.data}
+        )
+
+    async_register(
+        hass,
+        DOMAIN,
+        entry.title,
+        webhook_id,
+        async_handle_webhook,
+        allowed_methods=[METH_POST],
+    )
+    entry.async_on_unload(lambda: async_unregister(hass, webhook_id))

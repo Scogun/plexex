@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 
@@ -96,8 +96,8 @@ class MediaDetails:
 
 
 @dataclass(frozen=True)
-class MediaMarkers:
-    """Markers of a movie or an episode, with the metadata events report."""
+class MediaItem:
+    """A library item, with the metadata events report."""
 
     rating_key: int
     media_type: str
@@ -105,5 +105,22 @@ class MediaMarkers:
     show_title: str | None
     season: int | None
     episode: int | None
+
+    def event_data(self) -> dict[str, Any]:
+        """Describe the item in the data of an event."""
+        return {
+            "rating_key": self.rating_key,
+            "media_type": self.media_type,
+            "title": self.title,
+            "show_title": self.show_title,
+            "season": self.season,
+            "episode": self.episode,
+        }
+
+
+@dataclass(frozen=True)
+class MediaMarkers(MediaItem):
+    """Markers of a movie or an episode, with the metadata events report."""
+
     markers: tuple[Marker, ...]
     details: MediaDetails = MediaDetails()

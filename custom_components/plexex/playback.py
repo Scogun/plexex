@@ -450,12 +450,7 @@ class PlexPlaybackMonitor:
         """Describe the media a player is playing."""
         return {
             "server": self._entry.entry_id,
-            "rating_key": playback.rating_key,
-            "media_type": media.media_type,
-            "title": media.title,
-            "show_title": media.show_title,
-            "season": media.season,
-            "episode": media.episode,
+            **media.event_data(),
             "view_offset": round(position * 1000),
             "user": playback.user,
             "player_name": playback.player_name,

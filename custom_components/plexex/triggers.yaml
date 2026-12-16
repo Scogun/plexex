@@ -38,3 +38,19 @@ final_credits_ended: *trigger_common
 
 playback_started: *playback_common
 playback_stopped: *playback_common
+
+.webhook_common: &webhook_common
+  fields:
+    server:
+      required: false
+      selector:
+        config_entry:
+          integration: plexex
+
+library_item_added: *webhook_common
+library_item_on_deck: *webhook_common
+media_watched: *webhook_common
+media_rated: *webhook_common
+database_backup_completed: *webhook_common
+database_corrupted: *webhook_common
+device_added: *webhook_common

@@ -10,8 +10,10 @@ from homeassistant.core import HomeAssistant
 
 from .common import get_plex_entry
 from .models import PlexExConfigEntry
+from .webhook import async_webhook_obstacle
 
-# What identifies the Plex server, its account and the media it holds.
+# What identifies the Plex server, its account and the media it holds, and
+# the secret of the webhook address.
 TO_REDACT = {
     "file",
     "show_title",
@@ -21,6 +23,7 @@ TO_REDACT = {
     "url",
     "user",
     "username",
+    "webhook_id",
 }
 
 
@@ -58,4 +61,9 @@ async def async_get_config_entry_diagnostics(
             **asdict(coordinator.data),
         }
         diagnostics["playback"] = runtime_data.monitor.async_get_diagnostics()
+        diagnostics["webhook"] = {
+            # Why Plex sends no webhooks, such as a missing Plex Pass.
+            "obstacle": async_webhook_obstacle(hass, entry),
+            **asdict(runtime_data.webhook),
+        }
     return async_redact_data(diagnostics, TO_REDACT)

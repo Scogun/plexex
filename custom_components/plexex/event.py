@@ -12,11 +12,14 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .common import get_plex_entry
-from .const import EVENT_PREFIX, PLAYBACK_EVENT_TYPES
+from .const import EVENT_PREFIX, PLAYBACK_EVENT_TYPES, WEBHOOK_EVENT_TYPES
+from .coordinator import PlexCapabilitiesCoordinator
 from .entity import PlexExEntity
 from .models import PlexExConfigEntry
+from .webhook import async_webhook_obstacle
 
 PARALLEL_UPDATES = 0
 
@@ -29,6 +32,11 @@ def _server_unique_id(entry: PlexExConfigEntry) -> str:
     return f"{entry.entry_id}_playback_event"
 
 
+def _webhook_unique_id(entry: PlexExConfigEntry) -> str:
+    """Return the unique ID of the webhook event entity."""
+    return f"{entry.entry_id}_webhook_event"
+
+
 def _player_unique_id(entry: PlexExConfigEntry, player: entity_registry.RegistryEntry) -> str:
     """Return the unique ID of the event entity of one Plex media player."""
     return f"{entry.entry_id}_{player.unique_id}_playback_event"
@@ -39,10 +47,13 @@ async def async_setup_entry(
     entry: PlexExConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the server-wide and the per-player playback event entities."""
+    """Set up the event entities of the server and of each of its players."""
     plex_entry = get_plex_entry(hass, entry)
     async_add_entities(
-        [PlexPlaybackEvent(entry, plex_entry.entry_id if plex_entry else None)]
+        [
+            PlexPlaybackEvent(entry, plex_entry.entry_id if plex_entry else None),
+            PlexWebhookEvent(entry),
+        ]
     )
     if plex_entry is None:
         return
@@ -62,7 +73,7 @@ async def async_setup_entry(
         }
 
         # Drop entities of players the official Plex integration removed.
-        expected = {_server_unique_id(entry), *players}
+        expected = {_server_unique_id(entry), _webhook_unique_id(entry), *players}
         for entity in entity_registry.async_entries_for_config_entry(registry, entry.entry_id):
             if entity.domain == EVENT_DOMAIN and entity.unique_id not in expected:
                 registry.async_remove(entity.entity_id)
@@ -112,7 +123,64 @@ async def async_setup_entry(
     async_sync_players()
 
 
-class PlexPlaybackEvent(PlexExEntity, EventEntity):
+class PlexExEvent(PlexExEntity, EventEntity):
+    """Expose the events PlexEx fires on the bus for a Plex server."""
+
+    async def async_added_to_hass(self) -> None:
+        """Listen for the events of this PlexEx server."""
+        await super().async_added_to_hass()
+        for event_type in self.event_types:
+            self.async_on_remove(
+                self.hass.bus.async_listen(
+                    f"{EVENT_PREFIX}{event_type}", self._handle_event
+                )
+            )
+
+    def _matches(self, event: Event) -> bool:
+        """Return whether an event belongs to this entity."""
+        return event.data.get("server") == self._entry_id
+
+    @callback
+    def _handle_event(self, event: Event) -> None:
+        """Publish matching events to Home Assistant."""
+        if not self._matches(event):
+            return
+
+        self._trigger_event(
+            str(event.event_type).removeprefix(EVENT_PREFIX),
+            {key: value for key, value in event.data.items() if key != "server"},
+        )
+        self.async_write_ha_state()
+
+
+class PlexWebhookEvent(PlexExEvent, CoordinatorEntity[PlexCapabilitiesCoordinator]):
+    """Expose the webhooks of a Plex server."""
+
+    _attr_translation_key = "webhook_event"
+    _attr_event_types = list(WEBHOOK_EVENT_TYPES)
+
+    def __init__(self, entry: PlexExConfigEntry) -> None:
+        """Initialize the event entity."""
+        CoordinatorEntity.__init__(self, entry.runtime_data.coordinator)
+        PlexExEntity.__init__(self, entry)
+        self._entry = entry
+        self._attr_unique_id = _webhook_unique_id(entry)
+
+    @property
+    def available(self) -> bool:
+        """Return whether webhooks can arrive.
+
+        Plex sends none while the server does not answer, without a Plex
+        Pass, or when PlexEx has no token to add its address to the Plex
+        account with.
+        """
+        return (
+            super().available
+            and async_webhook_obstacle(self.hass, self._entry) is None
+        )
+
+
+class PlexPlaybackEvent(PlexExEvent):
     """Expose playback markers of every player of a Plex server."""
 
     _attr_translation_key = "playback_event"
@@ -137,7 +205,7 @@ class PlexPlaybackEvent(PlexExEntity, EventEntity):
         return plex_entry is not None and plex_entry.state is ConfigEntryState.LOADED
 
     async def async_added_to_hass(self) -> None:
-        """Listen for playback marker events from this PlexEx server."""
+        """Also follow the official Plex entry, for the availability."""
         await super().async_added_to_hass()
         self.async_on_remove(
             async_dispatcher_connect(
@@ -146,13 +214,6 @@ class PlexPlaybackEvent(PlexExEntity, EventEntity):
                 self._handle_config_entry_changed,
             )
         )
-        for event_type in PLAYBACK_EVENT_TYPES:
-            self.async_on_remove(
-                self.hass.bus.async_listen(
-                    f"{EVENT_PREFIX}{event_type}",
-                    self._handle_playback_event,
-                )
-            )
 
     @callback
     def _handle_config_entry_changed(
@@ -161,22 +222,6 @@ class PlexPlaybackEvent(PlexExEntity, EventEntity):
         """Follow the official Plex entry being loaded, unloaded or removed."""
         if entry.entry_id == self._plex_entry_id:
             self.async_write_ha_state()
-
-    def _matches(self, event: Event) -> bool:
-        """Return whether a playback event belongs to this entity."""
-        return event.data.get("server") == self._entry_id
-
-    @callback
-    def _handle_playback_event(self, event: Event) -> None:
-        """Publish matching playback events to Home Assistant."""
-        if not self._matches(event):
-            return
-
-        self._trigger_event(
-            str(event.event_type).removeprefix(EVENT_PREFIX),
-            {key: value for key, value in event.data.items() if key != "server"},
-        )
-        self.async_write_ha_state()
 
 
 class PlexPlayerPlaybackEvent(PlexPlaybackEvent):

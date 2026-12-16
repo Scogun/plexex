@@ -59,6 +59,22 @@
           }
         }
       },
+      "webhook_event": {
+        "name": "Webhook event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "library_item_added": "Library item added",
+              "library_item_on_deck": "Library item on deck",
+              "media_watched": "Media watched",
+              "media_rated": "Media rated",
+              "database_backup_completed": "Database backup completed",
+              "database_corrupted": "Database corrupted",
+              "device_added": "Device added"
+            }
+          }
+        }
+      },
       "player_playback_event": {
         "name": "{player} playback event",
         "state_attributes": {
@@ -223,6 +239,76 @@
         "for": {
           "name": "For at least",
           "description": "How long the player has to stay stopped before the trigger fires. A new playback within this time cancels it."
+        }
+      }
+    },
+    "library_item_added": {
+      "name": "Plex library item added",
+      "description": "Triggers when a new item is added to a Plex library.",
+      "fields": {
+        "server": {
+          "name": "Server",
+          "description": "The PlexEx connection to follow. Leave empty to follow every server."
+        }
+      }
+    },
+    "library_item_on_deck": {
+      "name": "Plex library item on deck",
+      "description": "Triggers when a new item is added that appears on deck.",
+      "fields": {
+        "server": {
+          "name": "Server",
+          "description": "The PlexEx connection to follow. Leave empty to follow every server."
+        }
+      }
+    },
+    "media_watched": {
+      "name": "Plex media watched",
+      "description": "Triggers when Plex counts an item as watched while it plays.",
+      "fields": {
+        "server": {
+          "name": "Server",
+          "description": "The PlexEx connection to follow. Leave empty to follow every server."
+        }
+      }
+    },
+    "media_rated": {
+      "name": "Plex media rated",
+      "description": "Triggers when an item is rated.",
+      "fields": {
+        "server": {
+          "name": "Server",
+          "description": "The PlexEx connection to follow. Leave empty to follow every server."
+        }
+      }
+    },
+    "database_backup_completed": {
+      "name": "Plex database backup completed",
+      "description": "Triggers when a scheduled backup of the Plex database completes.",
+      "fields": {
+        "server": {
+          "name": "Server",
+          "description": "The PlexEx connection to follow. Leave empty to follow every server."
+        }
+      }
+    },
+    "database_corrupted": {
+      "name": "Plex database corrupted",
+      "description": "Triggers when Plex detects corruption in its database.",
+      "fields": {
+        "server": {
+          "name": "Server",
+          "description": "The PlexEx connection to follow. Leave empty to follow every server."
+        }
+      }
+    },
+    "device_added": {
+      "name": "Plex device added",
+      "description": "Triggers when a new device accesses the Plex server.",
+      "fields": {
+        "server": {
+          "name": "Server",
+          "description": "The PlexEx connection to follow. Leave empty to follow every server."
         }
       }
     }

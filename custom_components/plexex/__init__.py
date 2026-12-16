@@ -16,6 +16,7 @@ from .issues import async_delete_issues
 from .models import PlexExConfigEntry, PlexExData
 from .playback import PlexPlaybackMonitor
 from .services import async_register_services
+from .webhook import async_remove_plex_webhook, async_setup_webhook
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -48,6 +49,7 @@ async def async_setup_entry(
         PLATFORMS,
     )
     monitor.start()
+    async_setup_webhook(hass, entry)
 
     @callback
     def async_plex_entry_changed(
@@ -101,5 +103,9 @@ async def async_remove_entry(
         hass: HomeAssistant,
         entry: PlexExConfigEntry,
 ) -> None:
-    """Withdraw the issues of a deleted entry, also one that never loaded."""
+    """Withdraw the issues of a deleted entry, also one that never loaded.
+
+    Its webhook address is taken off the Plex account as well.
+    """
     async_delete_issues(hass, entry)
+    await async_remove_plex_webhook(hass, entry)

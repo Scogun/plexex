@@ -1,10 +1,13 @@
 """Tests for the server-wide and the per-player playback event entities."""
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.plexex import event as event_platform
-from custom_components.plexex.const import DOMAIN, EVENT_PREFIX
+from custom_components.plexex.const import DOMAIN, EVENT_PREFIX, WEBHOOK_EVENT_TYPES
 
 from tests.common import add_plex_player, async_setup_plexex
 
@@ -195,11 +198,12 @@ async def test_server_entity_is_unavailable_without_a_plex_entry(hass):
     """Setup tests the connection first, so it takes a race to get here."""
     plexex_entry = MockConfigEntry(domain=DOMAIN, unique_id="removed-plex-id")
     plexex_entry.add_to_hass(hass)
+    plexex_entry.runtime_data = SimpleNamespace(coordinator=Mock())
     added = []
 
     await event_platform.async_setup_entry(hass, plexex_entry, added.extend)
 
-    [entity] = added
+    [entity, _webhook_entity] = added
     entity.hass = hass
     assert not entity.available
 
@@ -233,6 +237,64 @@ async def test_player_entities_are_not_added_twice(hass, plex_entry, fake_plex):
         )
         if entity.domain == "event"
     ]
-    # One for the server and one for each of the two players.
-    assert len(events) == 3
+    # Two for the server and one for each of the two players.
+    assert len(events) == 4
     assert _event_entity_id(hass, plexex_entry, player) is not None
+
+
+def _webhook_entity_id(hass, plexex_entry):
+    """Return the entity ID of the webhook event entity."""
+    return er.async_get(hass).async_get_entity_id(
+        "event", DOMAIN, f"{plexex_entry.entry_id}_webhook_event"
+    )
+
+
+async def test_webhook_entity_reports_the_webhooks_of_its_server(
+    hass, plex_entry, fake_plex
+):
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+    entity_id = _webhook_entity_id(hass, plexex_entry)
+    state = hass.states.get(entity_id)
+    assert state.state == "unknown"
+    assert state.attributes["friendly_name"] == (
+        "PlexEx (Test Plex Server) Webhook event"
+    )
+    assert state.attributes["event_types"] == list(WEBHOOK_EVENT_TYPES)
+
+    for server in ("another-plexex-entry", plexex_entry.entry_id):
+        hass.bus.async_fire(
+            f"{EVENT_PREFIX}library_item_added", {"server": server, "title": server}
+        )
+    await hass.async_block_till_done()
+
+    state = hass.states.get(entity_id)
+    assert state.attributes["event_type"] == "library_item_added"
+    assert state.attributes["title"] == plexex_entry.entry_id
+    assert "server" not in state.attributes
+
+
+async def test_webhook_and_playback_entities_keep_to_their_own_events(
+    hass, plex_entry, fake_plex
+):
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+
+    await _fire(hass, plexex_entry, "media_watched", "media_player.anything")
+    await _fire(hass, plexex_entry, "intro_started", "media_player.anything")
+
+    webhook = hass.states.get(_webhook_entity_id(hass, plexex_entry))
+    playback = hass.states.get(_event_entity_id(hass, plexex_entry))
+    assert webhook.attributes["event_type"] == "media_watched"
+    assert playback.attributes["event_type"] == "intro_started"
+
+
+async def test_webhook_entity_stays_when_a_player_is_removed(
+    hass, plex_entry, fake_plex
+):
+    player = add_plex_player(hass, plex_entry, "living_room")
+    plexex_entry = await async_setup_plexex(hass, plex_entry)
+
+    er.async_get(hass).async_remove(player.entity_id)
+    await hass.async_block_till_done()
+
+    assert _event_entity_id(hass, plexex_entry, player) is None
+    assert _webhook_entity_id(hass, plexex_entry) is not None

@@ -121,6 +121,26 @@ def get_capabilities(connection: PlexConnection) -> PlexCapabilities:
     )
 
 @_plex_errors()
+def set_webhook(connection: PlexConnection, path: str, url: str | None) -> None:
+    """Keep one webhook address of a Home Assistant webhook on the Plex account.
+
+    The address is told from the other webhooks of the account by its path,
+    which stays the same when the address of Home Assistant changes. An
+    address with that path which is not the given one is out of date and is
+    replaced. Without an address, the webhook is removed from the account.
+    """
+    account = MyPlexAccount(token=connection.token)
+    # Read first: PlexAPI replaces the whole list with what it is given.
+    urls = account.webhooks()
+    wanted = [url] if url is not None else []
+    if [other for other in urls if other.endswith(path)] == wanted:
+        return
+    account.setWebhooks(
+        [other for other in urls if not other.endswith(path)] + wanted
+    )
+
+
+@_plex_errors()
 def search(connection: PlexConnection, media_type: str, title: str) -> dict[str, Any]:
     """Search the Plex library for media of one type by title."""
     plex = _connect(connection)

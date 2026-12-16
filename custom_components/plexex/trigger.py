@@ -12,7 +12,7 @@ from homeassistant.const import (
     CONF_OPTIONS,
     CONF_TARGET,
 )
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry
 from homeassistant.helpers.event import async_call_later
@@ -29,13 +29,16 @@ from homeassistant.helpers.trigger import (
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
+    CONF_SERVER,
     DOMAIN,
+    EVENT_PREFIX,
     MARKER_ENDED,
     MARKER_KINDS,
     MARKER_STARTED,
     PLAYBACK_KIND,
     PLAYBACK_STARTED,
     PLAYBACK_STOPPED,
+    WEBHOOK_EVENT_TYPES,
 )
 from .playback import MarkerListener, async_listen_marker
 
@@ -67,6 +70,14 @@ _PLAYBACK_TRIGGER_SCHEMA = probatio.Schema(
             probatio.Required(CONF_FOR, default=timedelta(0)): cv.positive_time_period,
         },
         probatio.Optional(CONF_TARGET): cv.TARGET_FIELDS,
+    }
+)
+_WEBHOOK_TRIGGER_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_OPTIONS, default={}): {
+            # The PlexEx entry to follow. Without one, every Plex server.
+            probatio.Optional(CONF_SERVER): cv.string,
+        },
     }
 )
 
@@ -248,6 +259,46 @@ class PlaybackTrigger(MarkerTrigger):
         return detach
 
 
+class WebhookTrigger(Trigger):
+    """Trigger when a Plex server reports one kind of webhook."""
+
+    _event_type: str
+
+    @classmethod
+    async def async_validate_config(
+        cls, hass: HomeAssistant, config: ConfigType
+    ) -> ConfigType:
+        """Validate config."""
+        return _WEBHOOK_TRIGGER_SCHEMA(config)
+
+    def __init__(self, hass: HomeAssistant, config: TriggerConfig) -> None:
+        """Initialize trigger."""
+        super().__init__(hass, config)
+        self._server: str | None = (config.options or {}).get(CONF_SERVER) or None
+
+    async def async_attach_runner(
+        self,
+        run_action: TriggerActionRunner,
+        did_not_trigger: TriggerNotTriggeredReporter | None = None,
+    ) -> CALLBACK_TYPE:
+        """Attach a trigger."""
+        event_type = self._event_type
+
+        @callback
+        def notify(event: Event) -> None:
+            """Run the action if the webhook came from a followed server."""
+            server = event.data.get("server")
+            if self._server is not None and server != self._server:
+                return
+            entry = self._hass.config_entries.async_get_entry(server) if server else None
+            run_action(
+                {**event.data, "event": event_type},
+                f"{event_type.replace('_', ' ')} on {entry.title if entry else server}",
+            )
+
+        return self._hass.bus.async_listen(f"{EVENT_PREFIX}{event_type}", notify)
+
+
 def _marker_trigger(kind: str, phase: str) -> type[MarkerTrigger]:
     """Create the trigger of one kind of marker event."""
     return type(
@@ -268,6 +319,14 @@ TRIGGERS: dict[str, type[Trigger]] = {
             f"Playback{phase.title()}Trigger", (PlaybackTrigger,), {"_phase": phase}
         )
         for phase in (PLAYBACK_STARTED, PLAYBACK_STOPPED)
+    },
+    **{
+        event_type: type(
+            f"{event_type.title().replace('_', '')}Trigger",
+            (WebhookTrigger,),
+            {"_event_type": event_type},
+        )
+        for event_type in WEBHOOK_EVENT_TYPES
     },
 }
 

@@ -1,9 +1,9 @@
 """PlexEx data models."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 
@@ -15,12 +15,23 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class WebhookStatus:
+    """What became of the webhook address of a loaded PlexEx config entry."""
+
+    # Whether the address is on the Plex account, which makes Plex send.
+    added: bool = False
+    # Why the last attempt to add it failed, if it did.
+    failure: str | None = None
+
+
+@dataclass
 class PlexExData:
     """What a loaded PlexEx config entry keeps while it runs."""
 
     coordinator: PlexCapabilitiesCoordinator
     # Also asked by actions what a player is playing.
     monitor: PlexPlaybackMonitor
+    webhook: WebhookStatus = field(default_factory=WebhookStatus)
 
 
 type PlexExConfigEntry = ConfigEntry[PlexExData]
@@ -62,6 +73,15 @@ class Marker:
         return self.type
 
 
+@dataclass(frozen=True)
+class WebhookEvent:
+    """One Plex webhook that PlexEx reports as an event."""
+
+    type: str
+    server_id: str | None
+    data: dict[str, Any]
+
+
 class AudioChannels(StrEnum):
     """Audio channel layouts, named by full-range and subwoofer channels."""
 
@@ -96,8 +116,8 @@ class MediaDetails:
 
 
 @dataclass(frozen=True)
-class MediaMarkers:
-    """Markers of a movie or an episode, with the metadata events report."""
+class MediaItem:
+    """A library item, with the metadata events report."""
 
     rating_key: int
     media_type: str
@@ -105,5 +125,22 @@ class MediaMarkers:
     show_title: str | None
     season: int | None
     episode: int | None
+
+    def event_data(self) -> dict[str, Any]:
+        """Describe the item in the data of an event."""
+        return {
+            "rating_key": self.rating_key,
+            "media_type": self.media_type,
+            "title": self.title,
+            "show_title": self.show_title,
+            "season": self.season,
+            "episode": self.episode,
+        }
+
+
+@dataclass(frozen=True)
+class MediaMarkers(MediaItem):
+    """Markers of a movie or an episode, with the metadata events report."""
+
     markers: tuple[Marker, ...]
     details: MediaDetails = MediaDetails()
